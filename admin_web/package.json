@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port 5175 --host",
-    "build": "node build.mjs",
+    "build": "vite build",
     "build:vite": "tsc -b && vite build",
     "preview": "npx --yes serve dist -l 4175"
   },
