@@ -1,0 +1,43 @@
+{
+  "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
+  "name": "heritagepulse-api",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-22",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    }
+  },
+  "ai": {
+    "binding": "AI"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "heritagepulse-db",
+      "database_id": "75f27041-991b-44b3-a445-00c327a7daed"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "LIVE_HUB",
+        "class_name": "LiveHub"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["LiveHub"]
+    }
+  ],
+  "vars": {
+    "ENABLE_DEMO_MODE": "false",
+    "PUBLIC_URL": "https://heritagepulse-api.heritagepulse-ad08.workers.dev"
+  }
+}

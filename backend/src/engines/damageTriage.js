@@ -46,8 +46,18 @@ export function classifyDamageText(description = "", explicitCategory = "") {
 }
 
 export async function triageDamageReport(damageReports, payload) {
-  const { zoneId, description, reporterName, category: explicitCategory, hasPhoto } = payload;
+  const { zoneId, description, reporterName, category: explicitCategory, severity: explicitSeverity, hasPhoto, photoDataUrl, photoBase64, coords } = payload;
   let { category, severity } = classifyDamageText(description, explicitCategory);
+  if (["low", "medium", "high", "critical"].includes(explicitSeverity)) {
+    severity = explicitSeverity;
+  }
+
+  const rawPhotoInput = typeof photoDataUrl === "string" && photoDataUrl.trim()
+    ? photoDataUrl.trim()
+    : (typeof photoBase64 === "string" && photoBase64.trim() ? photoBase64.trim() : "");
+  const normalizedPhoto = rawPhotoInput
+    ? (rawPhotoInput.startsWith("data:image/") ? rawPhotoInput : `data:image/jpeg;base64,${rawPhotoInput}`).slice(0, 350000)
+    : undefined;
 
   // Optional Gemini enhancement when user supplies GEMINI_API_KEY
   if (process.env.GEMINI_API_KEY && description) {
@@ -83,14 +93,16 @@ export async function triageDamageReport(damageReports, payload) {
     }
   }
 
-  // Geo-deduplicate open tickets at the same zone + category
-  const existing = damageReports.find(
-    (r) => r.zoneId === zoneId && r.category === category && r.status !== "resolved"
-  );
-  if (existing) {
-    existing.reportCount += 1;
-    if (severity === "critical") existing.severity = "critical";
-    return { ticket: existing, deduplicated: true };
+  // Geo-deduplicate ONLY text-only reports; reports with attached visitor photos always keep distinct visible tickets
+  if (!normalizedPhoto) {
+    const existing = damageReports.find(
+      (r) => r.zoneId === zoneId && r.category === category && r.status !== "resolved"
+    );
+    if (existing) {
+      existing.reportCount += 1;
+      if (severity === "critical") existing.severity = "critical";
+      return { ticket: existing, deduplicated: true };
+    }
   }
 
   const ticket = {
@@ -100,7 +112,9 @@ export async function triageDamageReport(damageReports, payload) {
     severity,
     description: description?.trim() || "Conservation issue flagged via zone QR",
     reporterName: reporterName?.trim() || "Citizen Visitor",
-    hasPhoto: Boolean(hasPhoto),
+    hasPhoto: Boolean(hasPhoto || normalizedPhoto),
+    photoDataUrl: normalizedPhoto,
+    coords: coords && typeof coords.lat === "number" && typeof coords.lng === "number" ? coords : undefined,
     reportCount: 1,
     status: "triaged",
     createdAt: new Date().toISOString(),

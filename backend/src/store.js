@@ -6,9 +6,36 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, "../data");
 const DEFAULT_DB_FILE = path.join(DATA_DIR, "runtime-db.json");
 
+export function createSeedNodes(zones = []) {
+  return zones.map((z) => ({
+    nodeId: z.nodeId,
+    zoneId: z.id,
+    zoneName: z.name,
+    bleMinor: z.bleMinor,
+    protocol: "hp-hw/1.0",
+    firmwareVersion: "1.2.0",
+    status: "offline",
+    lastSeenAt: null,
+    packetCount: 0,
+    lastSeq: null,
+    droppedSeqCount: 0,
+    ipAddress: null,
+    capabilities: [
+      "vl53l1x",
+      "dht22",
+      "mic_adc",
+      "piezo_adc",
+      "sos_btn",
+      "ble_ibeacon",
+      "ble_gatt",
+    ],
+    health: {},
+  }));
+}
+
 export function createSeedState() {
   const now = new Date().toISOString();
-  return {
+  const state = {
     site: {
       id: "brihad-heritage-01",
       name: "Brihad Heritage & Stepwell Complex",
@@ -258,6 +285,8 @@ export function createSeedState() {
       },
     ],
   };
+  state.nodes = createSeedNodes(state.zones);
+  return state;
 }
 
 export class Store {
@@ -270,7 +299,11 @@ export class Store {
   _load() {
     if (this.persist && fs.existsSync(this.dbPath)) {
       try {
-        return JSON.parse(fs.readFileSync(this.dbPath, "utf8"));
+        const parsed = JSON.parse(fs.readFileSync(this.dbPath, "utf8"));
+        if (!Array.isArray(parsed.nodes)) {
+          parsed.nodes = createSeedNodes(parsed.zones || []);
+        }
+        return parsed;
       } catch {
         // Fall through to seed
       }

@@ -1,0 +1,136 @@
+asyncapi: 2.6.0
+info:
+  title: HeritagePulse Real-Time WebSocket & BLE GATT Protocol
+  version: 1.0.0
+  description: >
+    Bidirectional WebSocket protocol (hp-ws/1.0) on /ws plus ESP32 BLE GATT
+    characteristics (hp-ble/1.0) for zero-signal corridor localization and SOS.
+servers:
+  localWs:
+    url: ws://localhost:4000/ws
+    protocol: ws
+channels:
+  /ws:
+    publish:
+      summary: Server-to-client typed state & event frames
+      message:
+        oneOf:
+          - $ref: "#/components/messages/ServerEventEnvelope"
+          - $ref: "#/components/messages/PongFrame"
+          - $ref: "#/components/messages/AckFrame"
+          - $ref: "#/components/messages/BleLocalizedFrame"
+          - $ref: "#/components/messages/ErrorFrame"
+    subscribe:
+      summary: Client-to-server commands and hardware relay frames
+      message:
+        oneOf:
+          - $ref: "#/components/messages/PingCommand"
+          - $ref: "#/components/messages/SubscribeCommand"
+          - $ref: "#/components/messages/HardwareTelemetryCommand"
+          - $ref: "#/components/messages/BleSightingCommand"
+  ble/7a91d4b1-2026-4e11-8b02-7376251ec177:
+    description: ESP32 BLE GATT Service for zero-signal indoor corridors
+    subscribe:
+      summary: GATT Zone Metadata (7a91d4b2) & Live Stress Telemetry (7a91d4b3)
+      message:
+        $ref: "#/components/messages/BleGattKvPayload"
+    publish:
+      summary: GATT Offline SOS Write Characteristic (7a91d4b4)
+      message:
+        $ref: "#/components/messages/BleSosWritePayload"
+components:
+  messages:
+    ServerEventEnvelope:
+      payload:
+        type: object
+        required: [protocol, type, event, seq, timestamp, state]
+        properties:
+          protocol: { type: string, const: "hp-ws/1.0" }
+          type:
+            type: string
+            enum: [init, state_snapshot, telemetry, zone_lock, sos, damage_report, photo_queue, node_status, reset]
+          event: { type: string }
+          seq: { type: integer }
+          timestamp: { type: string, format: date-time }
+          payload: { type: object }
+          state: { type: object }
+    PingCommand:
+      payload:
+        type: object
+        required: [type]
+        properties:
+          type: { type: string, const: "ping" }
+          clientTime: { type: integer }
+    PongFrame:
+      payload:
+        type: object
+        properties:
+          protocol: { type: string, const: "hp-ws/1.0" }
+          type: { type: string, const: "pong" }
+          clientTime: { type: integer }
+          serverTime: { type: string, format: date-time }
+    SubscribeCommand:
+      payload:
+        type: object
+        required: [type, channels]
+        properties:
+          type: { type: string, const: "subscribe" }
+          channels:
+            type: array
+            items: { type: string, enum: [all, telemetry, zone_lock, sos, damage_report, photo_queue, node_status, reset] }
+    AckFrame:
+      payload:
+        type: object
+        properties:
+          protocol: { type: string, const: "hp-ws/1.0" }
+          type: { type: string, const: "ack" }
+          payload: { type: object }
+    HardwareTelemetryCommand:
+      payload:
+        type: object
+        required: [type, payload]
+        properties:
+          type: { type: string, const: "hardware_telemetry" }
+          payload: { type: object }
+    BleSightingCommand:
+      payload:
+        type: object
+        required: [type, payload]
+        properties:
+          type: { type: string, const: "ble_sighting" }
+          payload:
+            type: object
+            properties:
+              readings:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    minor: { type: integer }
+                    rssi: { type: number }
+    BleLocalizedFrame:
+      payload:
+        type: object
+        properties:
+          protocol: { type: string, const: "hp-ws/1.0" }
+          type: { type: string, const: "ble_localized" }
+          payload: { type: object }
+    ErrorFrame:
+      payload:
+        type: object
+        properties:
+          protocol: { type: string, const: "hp-ws/1.0" }
+          type: { type: string, const: "error" }
+          error:
+            type: object
+            properties:
+              code: { type: string }
+              message: { type: string }
+    BleGattKvPayload:
+      payload:
+        type: string
+        example: "occ=28;stress=76;lock=0;temp=29.1;hum=74.0;co2=940;db=59.0"
+    BleSosWritePayload:
+      payload:
+        type: string
+        example: "HP1|SOS|brihad-heritage-01|inner-sanctum|M3|ble_gatt||Dinesh A."

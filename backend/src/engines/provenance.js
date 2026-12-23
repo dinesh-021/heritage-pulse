@@ -18,7 +18,11 @@ export function verifyArtisanToken(artisans, token, secret = DEFAULT_SECRET) {
   if (!token || typeof token !== "string") {
     return { valid: false, reason: "Missing craft verification token" };
   }
-  const parts = token.trim().split(":");
+  let normalizedToken = token.trim();
+  if (normalizedToken.startsWith("heritagepulse://artisan/")) {
+    normalizedToken = decodeURIComponent(normalizedToken.slice("heritagepulse://artisan/".length));
+  }
+  const parts = normalizedToken.split(":");
   if (parts.length !== 3) {
     return { valid: false, reason: "Malformed token format (expected ART-ID:BATCH:SIG)" };
   }

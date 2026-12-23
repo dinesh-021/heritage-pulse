@@ -2,29 +2,57 @@
 node_modules/
 backend/node_modules/
 frontend/node_modules/
+admin_web/node_modules/
+cloudflare_worker/node_modules/
 .venv/
 venv/
 __pycache__/
 *.pyc
 
-# Build outputs
+# Build & tool caches
 frontend/dist/
+admin_web/dist/
+cloudflare_worker/dist/
 dist/
 build/
+.dart_tool/
+.gradle/
+.wrangler/
+*.tsbuildinfo
+.flutter-plugins-dependencies
+**/android/local.properties
+**/android/.gradle/
+**/build/
+coverage/
+*.apk
+*.aab
+*.ipa
+*.symbols
+*.map.json
 
 # Environment & local runtime data
 .env
-.env.local
+.env.*
+!.env.example
+!backend/.env.example
 backend/data/runtime-*.json
 *.db
 *.sqlite
+*.sqlite3
 
 # Hardware / Arduino / PlatformIO
 .pio/
 hardware/**/build/
 
+# Keys & Secrets
+*.jks
+*.keystore
+*.pem
+*.key
+
 # IDE & OS
 .vscode/
 .idea/
+*.iml
 .DS_Store
 Thumbs.db

@@ -35,4 +35,12 @@ When testing software locally without ESP32 boards connected, run:
 npm run sim:hardware
 ```
 
-This streams live synthetic packets matching the exact ESP32 JSON schema to `POST /api/telemetry`.
+This registers all 5 ESP32 nodes and streams live `hp-hw/1.0` packets to `POST /api/telemetry` (supports `--once` and `--spike`).
+
+## 4. Direct USB Serial & BLE GATT Integration
+
+- **USB Serial Bridge (`hp-hw/1.0`):** Flash `zone_node_esp32.ino` and connect via Chrome/Edge **Web Serial** inside the Operations Console, or run:
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts/serial_bridge.ps1 -Port COM3
+  ```
+- **BLE iBeacon + GATT (`hp-ble/1.0`):** Flash `ble_beacon_esp32.ino`. It broadcasts iBeacon UUID `7A91D4B0-2026-4E11-8B02-7376251EC177` (Major `101`, Minor `1..5`) and exposes GATT Service `7A91D4B1-2026-4E11-8B02-7376251EC177` (`7A91D4B2` zone meta, `7A91D4B3` live telemetry, `7A91D4B4` offline BLE SOS write) for browser **Web Bluetooth** scanning.

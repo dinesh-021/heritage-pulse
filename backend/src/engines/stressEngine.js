@@ -27,7 +27,13 @@ export function applyTelemetryReading(zones, payload) {
   const zone = zones.find((z) => z.id === payload.zoneId);
   if (!zone) return null;
 
-  if (typeof payload.occupancy === "number") zone.occupancy = Math.max(0, Math.round(payload.occupancy));
+  if (typeof payload.occupancy === "number") {
+    zone.occupancy = Math.max(0, Math.round(payload.occupancy));
+  } else if (typeof payload.deltaIn === "number" || typeof payload.deltaOut === "number") {
+    const deltaIn = typeof payload.deltaIn === "number" ? Math.max(0, Math.round(payload.deltaIn)) : 0;
+    const deltaOut = typeof payload.deltaOut === "number" ? Math.max(0, Math.round(payload.deltaOut)) : 0;
+    zone.occupancy = Math.max(0, (zone.occupancy || 0) + deltaIn - deltaOut);
+  }
   if (typeof payload.temperatureC === "number") zone.temperatureC = Number(payload.temperatureC.toFixed(1));
   if (typeof payload.humidityPct === "number") zone.humidityPct = Number(payload.humidityPct.toFixed(1));
   if (typeof payload.co2Ppm === "number") zone.co2Ppm = Math.round(payload.co2Ppm);
@@ -37,7 +43,8 @@ export function applyTelemetryReading(zones, payload) {
   zone.stressScore = calculateStressScore(zone);
   zone.updatedAt = new Date().toISOString();
 
-  if (zone.stressScore >= STRESS_LOCK_THRESHOLD && !zone.recoveryLocked) {
+  const criticalThreshold = Number(zone.criticalThreshold || STRESS_LOCK_THRESHOLD);
+  if (zone.stressScore >= criticalThreshold && !zone.recoveryLocked) {
     zone.recoveryLocked = true;
     zone.lockUntil = new Date(Date.now() + RECOVERY_MINUTES * 60_000).toISOString();
   }

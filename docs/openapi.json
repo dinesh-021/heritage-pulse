@@ -1,0 +1,542 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "HeritagePulse Unified Operations & Hardware API",
+    "version": "1.0.0",
+    "description": "REST and hardware control protocol (hp-api/1.0, hp-hw/1.0, hp-ble/1.0, HP1 SMS) for HeritagePulse micro-zone crowd-flow, ESP32 sensor telemetry, BLE localization, and emergency dispersal."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:4000",
+      "description": "Local HeritagePulse Site Gateway"
+    }
+  ],
+  "tags": [
+    { "name": "System" },
+    { "name": "Hardware" },
+    { "name": "BLE" },
+    { "name": "Safety" },
+    { "name": "Operations" },
+    { "name": "Visitor" }
+  ],
+  "paths": {
+    "/api/health": {
+      "get": {
+        "tags": ["System"],
+        "summary": "Gateway health and active zone summary",
+        "responses": {
+          "200": {
+            "description": "Service healthy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "example": "ok" },
+                    "protocol": { "type": "string", "example": "hp-api/1.0" },
+                    "site": { "type": "string" },
+                    "zones": { "type": "integer" },
+                    "nodesOnline": { "type": "integer" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/protocol": {
+      "get": {
+        "tags": ["System"],
+        "summary": "Machine-readable protocol manifest (versions, BLE UUIDs, SMS grammar, endpoints)",
+        "responses": {
+          "200": { "description": "Protocol manifest" }
+        }
+      }
+    },
+    "/api/openapi.json": {
+      "get": {
+        "tags": ["System"],
+        "summary": "OpenAPI 3.1.0 JSON specification",
+        "responses": {
+          "200": { "description": "OpenAPI JSON document" }
+        }
+      }
+    },
+    "/api/state": {
+      "get": {
+        "tags": ["Operations"],
+        "summary": "Fetch complete monument site state (zones, nodes, photoSpots, sosAlerts, damageReports)",
+        "responses": {
+          "200": { "description": "Current site state" }
+        }
+      }
+    },
+    "/api/offline-pack": {
+      "get": {
+        "tags": ["Visitor"],
+        "summary": "Download IndexedDB dead-zone offline pack",
+        "responses": {
+          "200": { "description": "Offline site bundle" }
+        }
+      }
+    },
+    "/api/nodes": {
+      "get": {
+        "tags": ["Hardware"],
+        "summary": "List ESP32 hardware nodes with live online/stale/offline liveness status",
+        "responses": {
+          "200": { "description": "Fleet status list" }
+        }
+      }
+    },
+    "/api/nodes/register": {
+      "post": {
+        "tags": ["Hardware"],
+        "summary": "Register an ESP32 micro-zone sensor or BLE beacon node",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/NodeRegisterRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Registered with initial directives" },
+          "400": { "description": "Validation error" },
+          "401": { "description": "Node authentication failed" },
+          "404": { "description": "Unknown zoneId" }
+        }
+      }
+    },
+    "/api/nodes/{nodeId}/heartbeat": {
+      "post": {
+        "tags": ["Hardware"],
+        "summary": "Send lightweight ESP32 keepalive heartbeat and pull directives",
+        "parameters": [
+          { "name": "nodeId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Heartbeat acknowledged with directives" },
+          "404": { "description": "Unknown nodeId" }
+        }
+      }
+    },
+    "/api/nodes/{nodeId}/directives": {
+      "get": {
+        "tags": ["Hardware"],
+        "summary": "Fetch current recovery lock and LED directives for an ESP32 node",
+        "parameters": [
+          { "name": "nodeId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Node directives" },
+          "404": { "description": "Unknown nodeId" }
+        }
+      }
+    },
+    "/api/telemetry": {
+      "post": {
+        "tags": ["Hardware"],
+        "summary": "Ingest ESP32 zone telemetry (supports hp-hw/1.0 nested & legacy flat payloads)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/TelemetryIngestRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated zone stress score and hardware directives" },
+          "400": { "description": "Invalid sensor payload" },
+          "401": { "description": "Node authentication failed" },
+          "404": { "description": "Unknown zoneId" }
+        }
+      }
+    },
+    "/api/ble/localize": {
+      "post": {
+        "tags": ["BLE"],
+        "summary": "Resolve nearest monument micro-zone from iBeacon RSSI readings",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/BleLocalizeRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Localized zone and ranked candidates" },
+          "400": { "description": "Invalid readings" }
+        }
+      }
+    },
+    "/api/zones/{id}/recovery-lock": {
+      "post": {
+        "tags": ["Operations"],
+        "summary": "Engage or release conservation cooling/ventilation recovery lock",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Zone lock updated" },
+          "404": { "description": "Zone not found" }
+        }
+      }
+    },
+    "/api/zones/{id}/quiet-path": {
+      "get": {
+        "tags": ["Visitor"],
+        "summary": "Recommend lowest-stress neighboring or nearby zones",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Quiet path recommendations" }
+        }
+      }
+    },
+    "/api/simulate/flow": {
+      "post": {
+        "tags": ["Operations"],
+        "summary": "Run 60-minute festival surge and rain-shelter flow simulation",
+        "responses": {
+          "200": { "description": "Simulation timeline and recommendations" }
+        }
+      }
+    },
+    "/api/evacuation/dispersal": {
+      "get": {
+        "tags": ["Safety"],
+        "summary": "Compute multi-exit dispersal-balanced evacuation routes",
+        "parameters": [
+          { "name": "closed", "in": "query", "required": false, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Balanced evacuation matrix" }
+        }
+      }
+    },
+    "/api/photo-queue/{spotId}/join": {
+      "post": {
+        "tags": ["Visitor"],
+        "summary": "Join virtual 90-second photo spot turn queue",
+        "parameters": [
+          { "name": "spotId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Assigned queue token" },
+          "404": { "description": "Photo spot not found" }
+        }
+      }
+    },
+    "/api/photo-queue/{spotId}/advance": {
+      "post": {
+        "tags": ["Operations"],
+        "summary": "Advance photo queue to next visitor token",
+        "parameters": [
+          { "name": "spotId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Advanced queue" }
+        }
+      }
+    },
+    "/api/damage-reports": {
+      "post": {
+        "tags": ["Visitor"],
+        "summary": "Submit and deduplicate citizen conservation damage report",
+        "responses": {
+          "201": { "description": "Ticket created or merged" },
+          "400": { "description": "Invalid zoneId" }
+        }
+      }
+    },
+    "/api/damage-reports/{id}": {
+      "patch": {
+        "tags": ["Operations"],
+        "summary": "Update damage report status",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Updated report" }
+        }
+      }
+    },
+    "/api/sos": {
+      "post": {
+        "tags": ["Safety"],
+        "summary": "Trigger SOS from hardware pillar, BLE tether, or raw offline SMS payload",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SosRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "SOS logged and dispersal exit assigned" },
+          "400": { "description": "Malformed SMS or invalid payload" }
+        }
+      }
+    },
+    "/api/sos/{id}": {
+      "patch": {
+        "tags": ["Safety"],
+        "summary": "Resolve or update SOS alert status",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "SOS updated" }
+        }
+      }
+    },
+    "/api/sms/inbound": {
+      "post": {
+        "tags": ["Safety"],
+        "summary": "SMS gateway webhook ingesting HP1|SOS|... or legacy sos:... emergency texts",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/InboundSmsRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "SMS parsed, alert created, HP1|ACK returned" },
+          "400": { "description": "Unrecognized SMS SOS format" }
+        }
+      }
+    },
+    "/api/artisans": {
+      "get": {
+        "tags": ["Visitor"],
+        "summary": "List verified artisans with HMAC-SHA256 provenance tokens",
+        "responses": { "200": { "description": "Artisan registry" } }
+      }
+    },
+    "/api/artisans/verify": {
+      "post": {
+        "tags": ["Visitor"],
+        "summary": "Verify HMAC-SHA256 craft QR signature",
+        "responses": { "200": { "description": "Verification result" } }
+      }
+    },
+    "/api/fact-check": {
+      "post": {
+        "tags": ["Visitor"],
+        "summary": "Verify tout/guide claim against official heritage archive",
+        "responses": { "200": { "description": "Fact-check verdict" } }
+      }
+    },
+    "/api/fair-fare": {
+      "get": {
+        "tags": ["Visitor"],
+        "summary": "Calculate official transport or certified guide fair-price range",
+        "responses": { "200": { "description": "Fair price range in INR" } }
+      }
+    },
+    "/api/auth/register": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Register public visitor account & issue OTP verification challenge",
+        "responses": { "201": { "description": "Visitor registered" } }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Login with strict portal separation (visitor vs authority)",
+        "responses": { "200": { "description": "JWT access & refresh tokens" }, "403": { "description": "HP_ERR_PORTAL_DENIED" } }
+      }
+    },
+    "/api/auth/providers": {
+      "get": {
+        "tags": ["Auth"],
+        "summary": "Discover configured sign-in providers, Google Client ID & public internet URL",
+        "responses": { "200": { "description": "Auth provider metadata" } }
+      }
+    },
+    "/api/auth/google": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Verify Google ID/Access Token against Google OAuth2 and issue HeritagePulse session",
+        "responses": { "200": { "description": "Google user signed in" }, "401": { "description": "HP_ERR_GOOGLE_INVALID" }, "403": { "description": "HP_ERR_PORTAL_DENIED" } }
+      }
+    },
+    "/api/auth/admin-challenge": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Issue secondary 6-digit OTP challenge for Authority Step-Up clearance",
+        "responses": { "200": { "description": "Challenge issued" } }
+      }
+    },
+    "/api/auth/admin-stepup": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Verify OTP or Security Clearance PIN to mint 15m X-HP-Admin-StepUp token",
+        "responses": { "200": { "description": "Admin step-up clearance granted" } }
+      }
+    },
+    "/api/decisions/live": {
+      "get": {
+        "tags": ["Visitor"],
+        "summary": "Public On-the-Spot Decision advisory (best quiet zone, avoid list, exit gate)",
+        "responses": { "200": { "description": "Live visitor decision guidance" } }
+      }
+    },
+    "/api/admin/decisions": {
+      "get": {
+        "tags": ["Operations"],
+        "summary": "Live Authority On-the-Spot Decision Engine recommendations",
+        "responses": { "200": { "description": "Prioritized operational decisions" } }
+      }
+    },
+    "/api/admin/decisions/apply": {
+      "post": {
+        "tags": ["Operations"],
+        "summary": "Execute on-the-spot operational decision (requires X-HP-Admin-StepUp for critical locks/diversions)",
+        "responses": { "200": { "description": "Decision executed & audit logged" } }
+      }
+    },
+    "/api/admin/security-posture": {
+      "get": {
+        "tags": ["Operations"],
+        "summary": "Live RBAC, step-up verification & denied attempts security posture (Admin only)",
+        "responses": { "200": { "description": "Security posture summary" } }
+      }
+    },
+    "/api/monuments": {
+      "get": {
+        "tags": ["Visitor"],
+        "summary": "List and search monuments with bilingual Tamil/English metadata",
+        "responses": { "200": { "description": "Monument catalog" } }
+      }
+    },
+    "/api/tickets": {
+      "post": {
+        "tags": ["Visitor"],
+        "summary": "Book monument timed-entry ticket with HMAC-signed QR token",
+        "responses": { "201": { "description": "Booked ticket" } }
+      }
+    },
+    "/api/tickets/verify": {
+      "post": {
+        "tags": ["Operations"],
+        "summary": "Verify visitor QR pass at gate and award Digital Heritage Passport stamp",
+        "responses": { "200": { "description": "Ticket checked in" } }
+      }
+    },
+    "/api/reset": {
+      "post": {
+        "tags": ["Operations"],
+        "summary": "Reset runtime store to seed state (Admin + Step-Up Clearance)",
+        "responses": { "200": { "description": "State reset" } }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "NodeRegisterRequest": {
+        "type": "object",
+        "required": ["nodeId", "zoneId"],
+        "properties": {
+          "protocol": { "type": "string", "example": "hp-hw/1.0" },
+          "nodeId": { "type": "string", "example": "ESP32-NODE-03" },
+          "zoneId": { "type": "string", "example": "inner-sanctum" },
+          "firmwareVersion": { "type": "string", "example": "1.2.0" },
+          "bleMinor": { "type": "integer", "example": 3 },
+          "ipAddress": { "type": "string", "example": "192.168.1.43" },
+          "capabilities": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "TelemetryIngestRequest": {
+        "type": "object",
+        "required": ["zoneId"],
+        "properties": {
+          "protocol": { "type": "string", "example": "hp-hw/1.0" },
+          "nodeId": { "type": "string", "example": "ESP32-NODE-03" },
+          "zoneId": { "type": "string", "example": "inner-sanctum" },
+          "seq": { "type": "integer", "example": 42 },
+          "sensors": {
+            "type": "object",
+            "properties": {
+              "occupancy": { "type": "integer" },
+              "deltaIn": { "type": "integer" },
+              "deltaOut": { "type": "integer" },
+              "temperatureC": { "type": "number" },
+              "humidityPct": { "type": "number" },
+              "co2Ppm": { "type": "integer" },
+              "noiseDb": { "type": "number" },
+              "vibrationG": { "type": "number" }
+            }
+          },
+          "health": {
+            "type": "object",
+            "properties": {
+              "wifiRssiDbm": { "type": "integer" },
+              "freeHeapBytes": { "type": "integer" },
+              "uptimeSec": { "type": "integer" },
+              "batteryPct": { "type": "integer" },
+              "vl53Ok": { "type": "boolean" },
+              "dhtOk": { "type": "boolean" }
+            }
+          },
+          "occupancy": { "type": "integer" },
+          "temperatureC": { "type": "number" },
+          "humidityPct": { "type": "number" },
+          "co2Ppm": { "type": "integer" },
+          "noiseDb": { "type": "number" },
+          "vibrationG": { "type": "number" }
+        }
+      },
+      "BleLocalizeRequest": {
+        "type": "object",
+        "required": ["readings"],
+        "properties": {
+          "siteUuid": { "type": "string", "example": "7a91d4b0-2026-4e11-8b02-7376251ec177" },
+          "major": { "type": "integer", "example": 101 },
+          "readings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["minor", "rssi"],
+              "properties": {
+                "minor": { "type": "integer", "example": 3 },
+                "rssi": { "type": "number", "example": -62 }
+              }
+            }
+          }
+        }
+      },
+      "SosRequest": {
+        "type": "object",
+        "properties": {
+          "zoneId": { "type": "string" },
+          "nodeId": { "type": "string" },
+          "source": { "type": "string", "example": "hardware_pillar" },
+          "visitorName": { "type": "string" },
+          "message": { "type": "string" },
+          "rawSms": { "type": "string", "example": "HP1|SOS|brihad-heritage-01|inner-sanctum|M3|ble_tether|10.7831,79.1326|Dinesh" }
+        }
+      },
+      "InboundSmsRequest": {
+        "type": "object",
+        "properties": {
+          "rawSms": { "type": "string" },
+          "body": { "type": "string" },
+          "from": { "type": "string" },
+          "Body": { "type": "string" },
+          "From": { "type": "string" }
+        }
+      }
+    }
+  }
+}

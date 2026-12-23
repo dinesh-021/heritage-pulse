@@ -10,13 +10,15 @@ export function simulateFestivalFlow(zones, options = {}) {
     rainRush = false,
     closeEastGate = false,
     festivalProcession = false,
+    vipMovement = false,
+    capacityOverrides = {},
     steps = 6,
   } = options;
 
   const working = zones.map((z) => ({
     id: z.id,
     name: z.name,
-    capacity: z.capacity,
+    capacity: Math.max(5, Number(capacityOverrides[z.id] ?? z.capacity)),
     sheltered: z.sheltered,
     occupancy: Math.round(z.occupancy * crowdMultiplier),
   }));
@@ -51,6 +53,11 @@ export function simulateFestivalFlow(zones, options = {}) {
     // 3. Procession slows courtyard egress, compounding Nandi Courtyard density
     if (festivalProcession && byId["nandi-courtyard"]) {
       byId["nandi-courtyard"].occupancy += Math.round(12 * crowdMultiplier);
+    }
+
+    // 4. VIP escort temporarily holds Main Gopuram corridor & increases gate queuing
+    if (vipMovement && byId["main-gopuram"]) {
+      byId["main-gopuram"].occupancy += Math.round(14 * crowdMultiplier);
     }
 
     const snapshots = working.map((z) => {
