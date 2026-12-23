@@ -261,7 +261,7 @@ async function seedDatabase(env, forceReset = false) {
     stmts.push(
       env.DB.prepare(
         `INSERT OR IGNORE INTO nodes (node_id, zone_id, zone_name, ble_minor, protocol, firmware_version, status, last_seen_at, packet_count, calibration_status, capabilities_json, health_json)
-         VALUES (?, ?, ?, ?, 'hp-hw/1.0', '1.2.0', 'offline', NULL, 0, 'calibrated', '["vl53l1x","dht22","mic_adc","piezo_adc","sos_btn"]', '{}')`
+         VALUES (?, ?, ?, ?, 'hp-api/1.0', 'software-2.0', 'offline', NULL, 0, 'calibrated', '["wifi_router_relay","qr_checkin","ai_forecast","weather_feed","sos_relay"]', '{"mode":"pure_software"}')`
       ).bind(z.nodeId, z.id, z.name, z.bleMinor)
     );
     stmts.push(

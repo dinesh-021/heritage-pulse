@@ -249,7 +249,7 @@ export function createApp({
 
   function upsertNodeRecord({ nodeId, zone, seq, firmwareVersion, bleMinor, ipAddress, capabilities, health }) {
     if (!Array.isArray(store.state.nodes)) store.state.nodes = [];
-    const resolvedId = nodeId || zone.nodeId || `ESP32-${zone.id}`;
+    const resolvedId = nodeId || zone.nodeId || `ROUTER-${zone.id}`;
     let node = store.state.nodes.find((n) => n.nodeId === resolvedId || n.zoneId === zone.id);
     const nowIso = new Date().toISOString();
 
@@ -259,8 +259,8 @@ export function createApp({
         zoneId: zone.id,
         zoneName: zone.name,
         bleMinor: bleMinor ?? zone.bleMinor,
-        protocol: PROTOCOL_VERSIONS.hardware,
-        firmwareVersion: firmwareVersion || "1.2.0",
+        protocol: PROTOCOL_VERSIONS.api,
+        firmwareVersion: firmwareVersion || "software-2.0",
         status: "online",
         lastSeenAt: nowIso,
         packetCount: 0,
@@ -268,7 +268,9 @@ export function createApp({
         droppedSeqCount: 0,
         ipAddress: ipAddress || null,
         calibrationStatus: "calibrated",
-        capabilities: Array.isArray(capabilities) ? capabilities : ["vl53l1x", "dht22", "mic_adc", "piezo_adc", "sos_btn"],
+        capabilities: Array.isArray(capabilities)
+          ? capabilities
+          : ["wifi_router_relay", "qr_checkin", "ai_forecast", "weather_feed", "sos_relay"],
         health: {},
       };
       store.state.nodes.push(node);
@@ -2078,7 +2080,7 @@ export function createApp({
 
   app.patch("/api/admin/devices/:nodeId/toggle", requireAuth, requireRoles([ROLES.ADMIN, ROLES.MAINTENANCE], logDeniedRbac), (req, res) => {
     const node = store.state.nodes.find((n) => n.nodeId === req.params.nodeId);
-    if (!node) return sendError(404, ERROR_CODES.NOT_FOUND, "Hardware node not found");
+    if (!node) return sendError(404, ERROR_CODES.NOT_FOUND, "Zone monitor not found");
     const enabled = req.body?.enabled !== false;
     node.calibrationStatus = enabled ? "calibrated" : "disabled_by_admin";
     if (!enabled) node.status = "offline";

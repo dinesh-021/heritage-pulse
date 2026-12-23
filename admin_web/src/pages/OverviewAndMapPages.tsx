@@ -99,8 +99,8 @@ export const OverviewDashboardPage: React.FC<OverviewProps> = ({
     { label: "Active SOS Incidents", value: `${activeSos.length}`, sub: activeSos.length ? "Immediate triage" : "Queue clear", icon: ShieldAlert, tone: activeSos.length ? "text-red-600" : "text-emerald-700" },
     { label: "Crowd Risk Status", value: crowdRisk, sub: `Peak stress ${maxStress}%`, icon: Activity, tone: maxStress >= 85 ? "text-red-600" : "text-amber-600" },
     { label: "Weather Risk Status", value: weatherWarn ? "Advisory" : "Favorable", sub: `${weatherTemp}°C · ${weatherData?.sourceLabel ? "Live Feed" : "Site Baseline"}`, icon: CloudSun, tone: weatherWarn ? "text-amber-600" : "text-sky-700" },
-    { label: "Online Devices", value: `${onlineNodes}`, sub: `of ${nodes.length} ESP32 nodes`, icon: Wifi, tone: "text-emerald-600" },
-    { label: "Offline Devices", value: `${offlineNodes}`, sub: offlineNodes > 0 ? "Demo/Standby until live push" : "All reporting", icon: WifiOff, tone: offlineNodes > 0 ? "text-slate-500" : "text-emerald-600" },
+    { label: "Online Monitors", value: `${onlineNodes}`, sub: `of ${nodes.length} Wi-Fi zone monitors`, icon: Wifi, tone: "text-emerald-600" },
+    { label: "Standby Monitors", value: `${offlineNodes}`, sub: offlineNodes > 0 ? "Standby until live push" : "All reporting", icon: WifiOff, tone: offlineNodes > 0 ? "text-slate-500" : "text-emerald-600" },
     { label: "Pending Damage Reports", value: `${openDmg.length}`, sub: "Conservation triage", icon: Hammer, tone: openDmg.length > 0 ? "text-amber-700" : "text-emerald-700" },
   ];
 
@@ -286,7 +286,7 @@ export const LiveSiteMapPage: React.FC<MapPageProps> = ({
     ["zones", "Visitor Zones"],
     ["entrancesExits", "Entrances & Exits"],
     ["emergencyStations", "Emergency Stations"],
-    ["sensors", "Hardware Nodes"],
+    ["sensors", "Wi-Fi Zone Monitors"],
     ["weatherStations", "Weather Stations"],
     ["securityPoints", "Security Points"],
     ["assemblyPoints", "Assembly Points"],
@@ -391,10 +391,10 @@ export const LiveSiteMapPage: React.FC<MapPageProps> = ({
               </div>
 
               <div>
-                <div className="text-xs font-bold mb-1">Connected Hardware Sensors ({connectedNodes.length})</div>
+                <div className="text-xs font-bold mb-1">Connected Wi-Fi Zone Monitors ({connectedNodes.length})</div>
                 {connectedNodes.map((n) => (
                   <div key={n.nodeId} className="text-xs flex justify-between p-2 rounded border border-slate-200 dark:border-slate-700 mb-1">
-                    <span className="font-mono">{n.nodeId} (BLE #{n.bleMinor})</span>
+                    <span className="font-mono">{n.nodeId} (Ch #{n.bleMinor})</span>
                     <span className="uppercase font-bold text-[#174C3C] dark:text-[#C59B52]">{n.status}</span>
                   </div>
                 ))}

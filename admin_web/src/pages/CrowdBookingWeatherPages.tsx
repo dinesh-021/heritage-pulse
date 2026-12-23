@@ -257,7 +257,7 @@ export const WeatherMonitoringPage: React.FC<{
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-xl font-bold">Weather & Stone Micro-Climate Monitoring</h1>
-          <p className="text-xs text-slate-500">Explicitly separates local ESP32 hardware observations from external Open-Meteo forecasts</p>
+          <p className="text-xs text-slate-500">Explicitly separates software zone baseline telemetry from external Open-Meteo forecasts</p>
         </div>
         <button onClick={onRefreshWeather} className="px-3 py-1.5 rounded-lg bg-[#174C3C] text-white text-xs font-bold">
           Refresh External Forecast
@@ -298,7 +298,7 @@ export const WeatherMonitoringPage: React.FC<{
         <div className="bg-white dark:bg-[#17201D] border border-slate-200 dark:border-slate-800 rounded-xl p-4">
           <div className="flex justify-between text-[11px] font-semibold text-slate-500">
             <span>Indoor Fresco Hall</span>
-            <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px]">Local Hardware</span>
+            <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px]">Zone Baseline</span>
           </div>
           <div className="mt-2 text-lg font-bold font-mono">
             {zones.find((z) => z.id === "fresco-hall")?.temperatureC ?? "--"}°C · {zones.find((z) => z.id === "fresco-hall")?.humidityPct ?? "--"}% RH

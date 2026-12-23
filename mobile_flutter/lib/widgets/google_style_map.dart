@@ -28,7 +28,6 @@ class GoogleStyleMonumentMap extends StatefulWidget {
   final bool showCampusZones;
   final List<ZoneModel> zones;
   final String? selectedZoneId;
-  final String? blePinnedZoneId;
   final ValueChanged<String>? onSelectZone;
 
   final LatLng? userLocation;
@@ -57,7 +56,6 @@ class GoogleStyleMonumentMap extends StatefulWidget {
     this.showCampusZones = false,
     this.zones = const [],
     this.selectedZoneId,
-    this.blePinnedZoneId,
     this.onSelectZone,
     this.userLocation,
     this.userLocationLabel,

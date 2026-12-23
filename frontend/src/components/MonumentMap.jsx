@@ -9,7 +9,6 @@ function zoneTone(zone) {
 export default function MonumentMap({
   zones = [],
   selectedZoneId,
-  blePinnedZoneId = null,
   onSelectZone,
   offline = false,
 }) {
@@ -72,7 +71,6 @@ export default function MonumentMap({
         {zones.map((z) => {
           const color = offline ? "#57534E" : zoneTone(z);
           const isSelected = z.id === selectedZoneId;
-          const isBlePinned = z.id === blePinnedZoneId;
           return (
             <g
               key={z.id}
@@ -107,7 +105,7 @@ export default function MonumentMap({
                 fontWeight="700"
                 fontFamily="monospace"
               >
-                {offline ? `M${z.bleMinor}` : `${z.stressScore ?? 0}%`}
+                {offline ? `Z${z.bleMinor}` : `${z.stressScore ?? 0}%`}
               </text>
               <text
                 x={z.coords.x}
@@ -119,9 +117,6 @@ export default function MonumentMap({
               >
                 {z.name.split(" ").slice(0, 2).join(" ")}
               </text>
-              {isBlePinned && (
-                <circle cx={z.coords.x + 7} cy={z.coords.y - 7} r="2.2" fill="#0284C7" stroke="#FFFFFF" strokeWidth="0.6" />
-              )}
             </g>
           );
         })}

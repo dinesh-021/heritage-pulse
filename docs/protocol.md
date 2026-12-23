@@ -1,7 +1,7 @@
-# HeritagePulse Unified Communication Protocol (`HP-PROTO v1.0`)
+# HeritagePulse Unified Software & Offline Wi-Fi Router Protocol (`HP-PROTO v2.0`)
 
-**Suite Version:** `hp-proto/1.0`  
-**Scope:** End-to-end wire protocols across **ESP32 Zone Nodes**, **ESP32 BLE Beacons**, **Node.js/Express + WebSocket Backend**, **Offline-First Tourist PWA (Web Bluetooth / Web Serial / SMS / IndexedDB)**, and **Operations Command Center**.
+**Suite Version:** `hp-proto/2.0` (100% Pure Software — Zero Custom IoT Hardware)  
+**Scope:** End-to-end communication across **Flutter Mobile App**, **Local Wi-Fi Router LAN Relay (No Internet Required)**, **Cloudflare Workers Edge + D1 + WebSockets (`hp-ws/1.0`)**, **Node.js LAN Server (`backend/`)**, and **Admin Control Centre (`admin_web/`)**.
 
 ---
 
@@ -9,41 +9,33 @@
 
 | Layer / Channel | Protocol ID | Transport | Primary Purpose |
 | :--- | :--- | :--- | :--- |
-| **REST Control & Telemetry** | `hp-api/1.0` | HTTP/1.1 JSON (`/api/*`) | Zone state, telemetry ingestion, node fleet, SMS webhook, triage, provenance |
-| **ESP32 Sensor & Directive Link** | `hp-hw/1.0` | Wi-Fi HTTP JSON + USB Serial JSON | VL53L1X crowd counts, DHT22 climate, acoustic dB, vibration, LED/lock directives |
-| **Real-Time Twin Sync** | `hp-ws/1.0` | WebSocket JSON (`/ws`) | Typed live state pushes, telemetry stream, `ping`/`pong`, WS-side telemetry & BLE sighting |
-| **Dead-Zone BLE Beacon & GATT** | `hp-ble/1.0` | Bluetooth Low Energy (iBeacon + GATT) | Zero-GPS indoor zone pin, live offline stress read/notify, BLE pillar SOS trigger |
-| **Dead-Zone SMS Fallback** | `HP1` (`sos:` v1) | GSM SMS (`sms:` URI + webhook) | Zero-internet emergency dispatch (`<= 160` chars) & exit routing ACK |
-| **Zone Plaque & Provenance** | `hp-art/1.0` | QR / NFC NTAG215 URI + HMAC-SHA256 | Micro-zone deep-linking (`heritagepulse://zone/...`) and anti-counterfeit craft tags |
+| **Cloud / LAN REST API** | `hp-api/1.0` | HTTPS / HTTP JSON (`/api/*`) | Real-location SOS + delete, Photo damage + delete, Maps, QR, Crowd & Admin ops |
+| **Offline Wi-Fi Router Relay** | `hp-lan/1.0` | Local Wi-Fi LAN HTTP (`http://<router-ip>:4000`) | Zero-internet emergency SOS & damage relay when mobile data is unavailable |
+| **Real-Time Live Sync** | `hp-ws/1.0` | WebSocket JSON (`/ws`) | Instant SOS alerts, SOS/damage deletion sync, zone stress & telemetry updates |
+| **Standalone SMS Fallback** | `HP1` (`sos:` v1) | GSM SMS (`sms:` URI + webhook) | Offline emergency text fallback (`<= 160` chars) & `112` dialer integration |
+| **Zone Plaque & Provenance** | `hp-art/1.0` | QR URI + HMAC-SHA256 | Multilingual monument QR guides and anti-counterfeit local craft verification |
 
 ---
 
-## 2. End-to-End Hardware-to-Client Dataflow
+## 2. Offline Wi-Fi Router SOS & Telemetry Sequence
 
 ```mermaid
 sequenceDiagram
-    participant ESP as ESP32 Zone Node (hp-hw/1.0)
-    participant BLE as ESP32 BLE Beacon (hp-ble/1.0)
-    participant API as Express + WS Server (hp-api/1.0, hp-ws/1.0)
-    participant PWA as Tourist PWA (Web BLE / Offline DB)
-    participant OPS as Operations Console
+    participant APP as Mobile App / PWA (Offline or Online)
+    participant WIFI as Site Wi-Fi Router LAN Server (http://<router-ip>:4000)
+    participant CLOUD as Cloudflare Edge API + LiveHub WS
+    participant ADMIN as Admin Control Centre
 
-    ESP->>API: POST /api/nodes/register
-    API-->>ESP: 200 OK + directives (interval, lockLed, exit)
-
-    loop Every 3000 ms
-        ESP->>API: POST /api/telemetry {seq, sensors, health}
-        API->>API: Stress Budget Engine (>=85% -> recoveryLocked=true)
-        API-->>ESP: 200 OK {directives: {recoveryLocked, alertLed, ackSeq}}
-        API-->>OPS: WS {type: "telemetry", seq, state}
+    alt Internet Available
+        APP->>CLOUD: POST /api/sos {locationName, coords}
+        CLOUD-->>ADMIN: WS push {event: "sos", alert}
+    else Dead-Zone / No Internet (Connected to Site Wi-Fi Router Only)
+        APP->>WIFI: POST /api/sos {locationName, coords, source: "wifi_router_lan_offline"}
+        WIFI-->>ADMIN: Local LAN WS push {event: "sos", alert}
+        WIFI-->>APP: 201 OK {deliveryConfirmed: true}
+    else Completely Offline (No Internet & No Wi-Fi Router)
+        APP->>APP: Queue in SQLite (offline_sos_outbox) + SMS HP1|SOS|... / 112 Dialer
     end
-
-    Note over BLE,PWA: Inside stone dead-zone (zero cellular / Wi-Fi)
-    BLE-->>PWA: iBeacon (UUID 7A91D4B0..., Major=101, Minor=3) + GATT Service 7A91D4B1...
-    PWA->>BLE: Read ZoneMeta (7A91D4B2) & Telemetry (7A91D4B3)
-    PWA->>BLE: Write SOS (7A91D4B4) -> HP1|SOS|... (if pillar in range)
-    PWA-->>API: Fallback sms:+911800112202?body=HP1|SOS|... (via GSM Gateway POST /api/sms/inbound)
-    API-->>OPS: WS {type: "sos", alert, evacuationRoute}
 ```
 
 ---
@@ -65,18 +57,18 @@ In local development (when `NODE_SHARED_SECRET` is empty), open ingestion is all
   "zoneId": "inner-sanctum",
   "firmwareVersion": "1.2.0",
   "bleMinor": 3,
-  "ipAddress": "192.168.1.43",
-  "capabilities": ["vl53l1x", "dht22", "mic_adc", "piezo_adc", "sos_btn", "ble_ibeacon", "ble_gatt"]
+  "ipAddress": "192.168.1.100",
+  "capabilities": ["wifi_router_relay", "qr_checkin", "ai_forecast", "weather_feed", "sos_relay"]
 }
 ```
 
-### 3.3 Telemetry Packet (`POST /api/telemetry`)
-Supports both structured `hp-hw/1.0` payloads and legacy flat JSON payloads:
+### 3.3 Telemetry Stream (`POST /api/telemetry`)
+Supports both structured `hp-api/1.0` software monitor payloads and legacy flat JSON payloads:
 
 ```json
 {
-  "protocol": "hp-hw/1.0",
-  "nodeId": "ESP32-NODE-03",
+  "protocol": "hp-api/1.0",
+  "nodeId": "ROUTER-ZONE-03",
   "zoneId": "inner-sanctum",
   "seq": 42,
   "timestampMs": 126000,
@@ -91,13 +83,9 @@ Supports both structured `hp-hw/1.0` payloads and legacy flat JSON payloads:
     "vibrationG": 0.032
   },
   "health": {
-    "wifiRssiDbm": -58,
-    "freeHeapBytes": 184320,
+    "wifiRssiDbm": -42,
     "uptimeSec": 126,
-    "batteryPct": 96,
-    "vl53Ok": true,
-    "dhtOk": true,
-    "firmwareVersion": "1.2.0"
+    "firmwareVersion": "software-2.0"
   }
 }
 ```
@@ -114,57 +102,48 @@ Supports both structured `hp-hw/1.0` payloads and legacy flat JSON payloads:
 ```json
 {
   "ok": true,
-  "protocol": "hp-hw/1.0",
+  "protocol": "hp-api/1.0",
   "zone": { "id": "inner-sanctum", "stressScore": 76, "recoveryLocked": false },
-  "node": { "nodeId": "ESP32-NODE-03", "status": "online", "lastSeq": 42, "packetCount": 42 },
+  "node": { "nodeId": "ROUTER-ZONE-03", "status": "online", "lastSeq": 42, "packetCount": 42 },
   "directives": {
     "recoveryLocked": false,
     "lockUntil": null,
-    "alertLed": false,
-    "lockLed": false,
     "telemetryIntervalMs": 3000,
     "assignedExitId": "EXIT-SOUTH",
     "assignedExitName": "South Stepwell Gate",
     "ackSeq": 42,
-    "serverTime": "2026-12-20T15:55:00.000Z"
+    "serverTime": "2026-12-23T06:00:00.000Z"
   }
 }
 ```
 
-### 3.4 Node Liveness & Offline Ring Buffer
+### 3.4 Zone Monitor Liveness & Software Simulation
 - **Online:** `now - lastSeenAt <= 15,000 ms`
 - **Stale:** `15,000 ms < now - lastSeenAt <= 45,000 ms`
-- **Offline:** `now - lastSeenAt > 45,000 ms`
-- When Wi-Fi drops, `zone_node_esp32.ino` buffers up to `16` telemetry frames and pending SOS triggers in RAM and flushes them in chronological order once Wi-Fi reconnects (or emits JSON lines on USB Serial `115200 baud` for Web Serial / local bridge capture).
+- **Standby/Offline:** `now - lastSeenAt > 45,000 ms`
+- No physical microcontroller or BLE chip is needed: zone crowd, queue, and weather metrics come from QR check-ins, ticket bookings, visitor reports, official weather feeds, and labeled software simulation.
 
 ---
 
-## 4. BLE Indoor Beacon & GATT Protocol (`hp-ble/1.0`)
+## 4. Offline Wi-Fi Router LAN Relay (`Zero Internet, Zero Extra Hardware`)
 
-### 4.1 iBeacon Advertising Frame (Zero-GPS Pin)
-- **Manufacturer ID:** `0x4C00` (Apple iBeacon format)
-- **Site Proximity UUID:** `7A91D4B0-2026-4E11-8B02-7376251EC177`
-- **Major:** `101` (Brihad Heritage & Stepwell Complex)
-- **Calibrated Tx Power @ 1m:** `-59 dBm`
-- **Path-Loss Formula:** `d = 10 ^ ((txPower - rssi) / (10 * 2.4))`
-- **Zone Minor Allocation:**
+Any standard Wi-Fi router creating a local WLAN lets visitors and heritage site officers stay connected without internet:
 
-| Minor | Zone ID | Zone Name | Hardware Node |
+1. Connect the PC/Laptop running **HeritagePulse Backend (`:4000`)** and **Admin Control Centre** to the site **Wi-Fi Router**.
+2. Connect visitor Android phones to the same **Wi-Fi Router SSID** (even with zero mobile data / zero ISP fiber).
+3. If Cloud HTTPS (`heritagepulse-api...workers.dev`) is unreachable, the app automatically fails over through:
+   - **Tier 2 (`WifiRouterService` / `hardwareBridge`):** Probes `http://<router-lan-ip>:4000` (e.g. `192.168.1.100:4000`) and delivers live SOS + photo reports over LAN straight to the PC Admin Portal.
+   - **Tier 3 (Standalone Offline):** Saves to on-device SQLite / IndexedDB (`offline_sos_outbox` / `offline_damage_outbox`) and opens SMS (`HP1|SOS|...`) or `112`.
+
+### 4.1 Zone Channel Allocation
+
+| Channel | Zone ID | Zone Name | Software Monitor ID |
 | :---: | :--- | :--- | :--- |
-| `1` | `main-gopuram` | Main Gopuram Gate | `ESP32-NODE-01` |
-| `2` | `nandi-courtyard` | Nandi Open Courtyard | `ESP32-NODE-02` |
-| `3` | `inner-sanctum` | Inner Sanctum Chamber | `ESP32-NODE-03` |
-| `4` | `fresco-hall` | Painted Fresco Hall | `ESP32-NODE-04` |
-| `5` | `stepwell-pavilion` | Stepwell Pavilion | `ESP32-NODE-05` |
-
-### 4.2 Web-Bluetooth Compatible GATT Service (`7A91D4B1-2026-4E11-8B02-7376251EC177`)
-Because standard browser Web Bluetooth relies on GATT services for reliable peripheral interaction, every HeritagePulse beacon/node exposes:
-
-| Characteristic | UUID | Properties | Wire Format |
-| :--- | :--- | :--- | :--- |
-| **Zone Metadata** | `7a91d4b2-2026-4e11-8b02-7376251ec177` | `READ` | `site=brihad-heritage-01;zone=inner-sanctum;minor=3;exit=EXIT-SOUTH;name=Inner Sanctum Chamber` |
-| **Live Telemetry** | `7a91d4b3-2026-4e11-8b02-7376251ec177` | `READ \| NOTIFY` | `occ=28;stress=76;lock=0;temp=29.1;hum=74.0;co2=940;db=59.0` |
-| **Offline BLE SOS** | `7a91d4b4-2026-4e11-8b02-7376251ec177` | `WRITE \| WRITE_NR` | `HP1\|SOS\|<siteId>\|<zoneId>\|M<minor>\|ble_gatt\|\|<visitor>` |
+| `1` | `main-gopuram` | Main Tower Gate | `ROUTER-ZONE-01` |
+| `2` | `nandi-courtyard` | Nandi Courtyard | `ROUTER-ZONE-02` |
+| `3` | `inner-sanctum` | Inner Hall | `ROUTER-ZONE-03` |
+| `4` | `fresco-hall` | Painting Wall Hall | `ROUTER-ZONE-04` |
+| `5` | `stepwell-pavilion` | Cool Stepwell Hall | `ROUTER-ZONE-05` |
 
 ---
 
@@ -177,18 +156,17 @@ Because standard browser Web Bluetooth relies on GATT services for reliable peri
   "type": "telemetry",
   "event": "telemetry",
   "seq": 14,
-  "timestamp": "2026-12-20T15:56:00.000Z",
-  "payload": { "zoneId": "inner-sanctum", "nodeId": "ESP32-NODE-03" },
+  "timestamp": "2026-12-23T06:00:00.000Z",
+  "payload": { "zoneId": "inner-sanctum", "nodeId": "ROUTER-ZONE-03" },
   "state": { "...": "full site state snapshot" }
 }
 ```
-Supported `type` values: `init`, `state_snapshot`, `telemetry`, `zone_lock`, `sos`, `damage_report`, `photo_queue`, `node_status`, `ble_localized`, `reset`, `pong`, `ack`, `error`.
+Supported `type` values: `init`, `state_snapshot`, `telemetry`, `zone_lock`, `sos`, `damage_report`, `photo_queue`, `node_status`, `reset`, `pong`, `ack`, `error`.
 
 ### 5.2 Client -> Server Commands
 - **Heartbeat:** `{ "type": "ping", "clientTime": 1734710000000 }` -> `{ "type": "pong", "clientTime": 1734710000000, "serverTime": "..." }`
 - **Channel Filter:** `{ "type": "subscribe", "channels": ["telemetry", "sos", "nodes"] }` -> `{ "type": "ack", "payload": { "channels": [...] } }`
-- **WS Telemetry Ingest:** `{ "type": "hardware_telemetry", "payload": { ... } }` -> updates state, broadcasts `telemetry`, replies `ack`
-- **WS BLE Localization:** `{ "type": "ble_sighting", "payload": { "readings": [{ "minor": 3, "rssi": -61 }] } }` -> replies `ble_localized`
+- **WS Telemetry Ingest:** `{ "type": "telemetry", "payload": { ... } }` -> updates state, broadcasts `telemetry`, replies `ack`
 
 ---
 
@@ -196,23 +174,23 @@ Supported `type` values: `init`, `state_snapshot`, `telemetry`, `zone_lock`, `so
 
 ### 6.1 Outbound Visitor SMS Grammar (`<= 160` ASCII chars)
 - **V2 (`HP1`):**
-  `HP1|SOS|<siteId>|<zoneId>|M<bleMinor>|<source>|<lat>,<lng>|<visitor>`
-  Example: `HP1|SOS|brihad-heritage-01|inner-sanctum|M3|ble_tether|10.7831,79.1326|Dinesh A.`
+  `HP1|SOS|<siteId>|<zoneId>|Z<channel>|<source>|<lat>,<lng>|<visitor>`
+  Example: `HP1|SOS|brihad-heritage-01|inner-sanctum|Z3|wifi_router_lan_offline|10.7831,79.1326|Dinesh A.`
 - **V1 (Legacy):**
   `sos:<siteId>:<zoneId>:<lat>,<lng>`
   Example: `sos:brihad-heritage-01:inner-sanctum:10.7831,79.1326`
 
 ### 6.2 Inbound Gateway Endpoint (`POST /api/sms/inbound` or `POST /api/sos { rawSms }`)
-Accepts `{ rawSms }`, `{ from, body }`, or Twilio-compatible `{ From, Body }`. Resolves `zoneId` (or maps `M<bleMinor>` fallback when `zoneId` is missing), computes balanced dispersal exit, records alert, broadcasts WS `sos`, and returns an SMS ACK string:
+Accepts `{ rawSms }`, `{ from, body }`, or Twilio-compatible `{ From, Body }`. Resolves `zoneId`, computes balanced dispersal exit, records alert, broadcasts WS `sos`, and returns an SMS ACK string:
 ```text
 HP1|ACK|SOS-912|inner-sanctum|EXIT-SOUTH|South Stepwell Gate
 ```
 
 ---
 
-## 7. QR / NFC Plaque & Cryptographic Provenance (`hp-art/1.0`)
+## 7. QR Plaque & Cryptographic Provenance (`hp-art/1.0`)
 
-- **Zone NFC/QR URI:** `heritagepulse://zone/<siteId>/<zoneId>?minor=<bleMinor>`
+- **Zone QR URI:** `heritagepulse://zone/<siteId>/<zoneId>?ch=<channel>`
 - **Artisan Craft QR Token:** `<artisanId>:<batchCode>:<hmac16>` where `hmac16 = HMAC-SHA256(HMAC_SECRET, "<artisanId>:<batchCode>").hex().slice(0, 16)`
 - **Artisan URI Wrapper:** `heritagepulse://artisan/<artisanId>:<batchCode>:<hmac16>`
 
@@ -227,7 +205,7 @@ All non-2xx API responses return:
   "protocol": "hp-api/1.0",
   "error": {
     "code": "HP_ERR_VALIDATION",
-    "message": "Invalid telemetry sensor reading",
+    "message": "Invalid telemetry reading",
     "details": ["humidityPct must be between 0 and 100"]
   }
 }

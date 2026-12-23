@@ -10,7 +10,7 @@ import type {
   ZoneModel,
 } from "../types/heritage";
 
-const SOS_PIPELINE = ["Phone Sent", "Hardware Received", "Backend Received", "Admin Acknowledged", "Responder Dispatched"];
+const SOS_PIPELINE = ["Phone Sent", "Wi-Fi Router Relay", "Server Received", "Admin Acknowledged", "Responder Dispatched"];
 
 export const SosEmergencyCentrePage: React.FC<{
   dark: boolean;
@@ -43,7 +43,7 @@ export const SosEmergencyCentrePage: React.FC<{
           <h1 className="text-xl font-bold text-red-700 dark:text-red-400 flex items-center gap-2">
             <ShieldAlert size={20} /> SOS Emergency Management Centre
           </h1>
-          <p className="text-xs text-slate-500">Live emergency queue, BLE dead-zone delivery pipeline, and responder dispatch console</p>
+          <p className="text-xs text-slate-500">Live emergency queue, offline Wi-Fi router LAN delivery pipeline, and responder dispatch console</p>
         </div>
       </div>
 

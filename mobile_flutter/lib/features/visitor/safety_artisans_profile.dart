@@ -7,7 +7,6 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/ui_feedback.dart';
 import '../../services/app_state.dart';
-import '../../services/ble_service.dart';
 import '../../services/offline_db.dart';
 import '../auth/language_selector_screen.dart';
 import '../../widgets/activity_planner_sheet.dart';
@@ -27,9 +26,8 @@ class _SafetyAndArtisansScreenState extends State<SafetyAndArtisansScreen> with 
     duration: const Duration(milliseconds: 1400),
   )..repeat(reverse: true);
 
-  String _zoneId = 'inner-sanctum';
-  String _bleStatus = 'Not scanned';
-  BleReadingResult? _nearestBeacon;
+  final String _zoneId = 'inner-sanctum';
+  final _routerUrlCtrl = TextEditingController();
   bool _sosSending = false;
   String? _sosStatus;
   String? _lastSosId;
@@ -53,6 +51,9 @@ class _SafetyAndArtisansScreenState extends State<SafetyAndArtisansScreen> with 
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final app = context.read<AppState>();
+      if (_routerUrlCtrl.text.isEmpty) {
+        _routerUrlCtrl.text = app.wifiRouterGatewayUrl;
+      }
       if (app.artisans.isNotEmpty && _tokenCtrl.text.isEmpty) {
         _tokenCtrl.text = app.artisans.first['signedToken']?.toString() ?? '';
       }
@@ -62,6 +63,7 @@ class _SafetyAndArtisansScreenState extends State<SafetyAndArtisansScreen> with 
   @override
   void dispose() {
     _pulseCtrl.dispose();
+    _routerUrlCtrl.dispose();
     _damageCtrl.dispose();
     _tokenCtrl.dispose();
     super.dispose();
@@ -89,27 +91,17 @@ class _SafetyAndArtisansScreenState extends State<SafetyAndArtisansScreen> with 
     }
   }
 
-  Future<void> _scanBleBeacons() async {
+  Future<void> _testWifiRouter() async {
     final app = context.read<AppState>();
-    setState(() => _bleStatus = 'Scanning nearby ESP32 BLE beacons...');
-    try {
-      final hits = await BleService.scanNearbyBeacons();
-      if (!mounted) return;
-      if (hits.isEmpty) {
-        setState(() => _bleStatus = 'No HeritagePulse BLE beacons found nearby');
-        return;
-      }
-      final nearest = hits.first;
-      _nearestBeacon = nearest;
-      final matched = app.zones.where((z) => z.bleMinor == nearest.minor).toList();
-      if (matched.isNotEmpty) {
-        _zoneId = matched.first.id;
-        app.blePinnedZoneId = _zoneId;
-      }
-      setState(() => _bleStatus = 'Detected ${nearest.deviceName} (RSSI ${nearest.rssi} dBm, Zone $_zoneId)');
-    } catch (e) {
-      if (mounted) setState(() => _bleStatus = '$e');
+    final res = await app.testWifiRouterConnection(
+      customUrl: _routerUrlCtrl.text,
+      autoScanCommon: true,
+    );
+    if (!mounted) return;
+    if (res.activeUrl != null) {
+      _routerUrlCtrl.text = res.activeUrl!;
     }
+    UiFeedback.showSnack(context, res.message, key: 'wifi_router_probe');
   }
 
   Future<void> _triggerImmediateSos() async {
@@ -117,16 +109,8 @@ class _SafetyAndArtisansScreenState extends State<SafetyAndArtisansScreen> with 
     final app = context.read<AppState>();
     setState(() => _sosSending = true);
 
-    final preWire = 'HP1|SOS|${app.phoneLocationLabel}|M${_nearestBeacon?.minor ?? 0}|mobile_sos|${(app.phoneLat ?? app.effectiveLat).toStringAsFixed(4)},${(app.phoneLng ?? app.effectiveLng).toStringAsFixed(4)}|${app.currentUser?.name ?? 'Visitor'}';
-    if (_nearestBeacon != null) {
-      try {
-        await BleService.writeSosToBeacon(_nearestBeacon!.device, preWire);
-      } catch (_) {}
-    }
-
     final res = await app.triggerQuickSos(
-      zoneId: _nearestBeacon != null ? _zoneId : null,
-      bleMinor: _nearestBeacon?.minor,
+      zoneId: _zoneId,
       source: 'flutter_big_sos_button',
       message: 'Immediate SOS button pressed from HeritagePulse Android App',
     );
@@ -356,7 +340,7 @@ class _SafetyAndArtisansScreenState extends State<SafetyAndArtisansScreen> with 
                             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: HeritagePalette.ytText),
                           ),
                           Text(
-                            'GPS: ${app.effectiveLat.toStringAsFixed(4)}, ${app.effectiveLng.toStringAsFixed(4)}${_nearestBeacon != null ? ' · BLE Beacon #${_nearestBeacon!.minor}' : ''}',
+                            'GPS: ${app.effectiveLat.toStringAsFixed(4)}, ${app.effectiveLng.toStringAsFixed(4)}${app.wifiRouterOnline ? ' · Wi-Fi Router Relay Ready' : ''}',
                             style: const TextStyle(fontSize: 11, color: HeritagePalette.ytMuted),
                           ),
                         ],
@@ -784,22 +768,32 @@ class _SafetyAndArtisansScreenState extends State<SafetyAndArtisansScreen> with 
           const SizedBox(height: 10),
         ],
 
-        // 3. Offline Pack & BLE Beacons
+        // 3. Offline Wi-Fi Router SOS & Area Packs (Pure Software, No Internet Needed)
         Card(
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('Offline Heritage Pack & BLE Beacons', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: HeritagePalette.ytText)),
+                const Text('Offline Wi-Fi Router SOS & Area Packs', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: HeritagePalette.ytText)),
                 const SizedBox(height: 6),
                 Text(
-                  'BLE Status: $_bleStatus · Offline Maps: ${app.downloadedMapRegions.length} saved areas',
+                  'Wi-Fi Router Relay: ${app.wifiRouterStatus} · Offline Maps: ${app.downloadedMapRegions.length} saved areas',
                   style: const TextStyle(fontSize: 12, color: HeritagePalette.ytMuted),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _routerUrlCtrl,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    labelText: 'Local Wi-Fi Router Server URL / IP',
+                    hintText: 'http://192.168.1.100:4000',
+                    prefixIcon: Icon(Icons.router_outlined, size: 18),
+                  ),
                 ),
                 if (_packStatus.isNotEmpty)
                   Padding(
-                    padding: const EdgeInsets.only(top: 4),
+                    padding: const EdgeInsets.only(top: 6),
                     child: Text(_packStatus, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: HeritagePalette.gmapGreen)),
                   ),
                 const SizedBox(height: 10),
@@ -807,9 +801,9 @@ class _SafetyAndArtisansScreenState extends State<SafetyAndArtisansScreen> with 
                   children: [
                     Expanded(
                       child: OutlinedButton.icon(
-                        onPressed: _scanBleBeacons,
-                        icon: const Icon(Icons.bluetooth_searching, size: 17, color: HeritagePalette.ytLavender),
-                        label: const Text('Scan BLE', style: TextStyle(color: HeritagePalette.ytText)),
+                        onPressed: _testWifiRouter,
+                        icon: const Icon(Icons.wifi_tethering, size: 17, color: HeritagePalette.ytLavender),
+                        label: const Text('Test Router', style: TextStyle(color: HeritagePalette.ytText)),
                       ),
                     ),
                     const SizedBox(width: 10),

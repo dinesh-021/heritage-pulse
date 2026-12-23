@@ -49,7 +49,7 @@ export const SIDEBAR_ITEMS: Array<{ key: NavKey; label: string; icon: React.Comp
   { key: "sos", label: "SOS Emergency Centre", icon: ShieldAlert },
   { key: "evacuation", label: "Evacuation Management", icon: Route },
   { key: "weather", label: "Weather Monitoring", icon: CloudSunRain },
-  { key: "hardware", label: "Hardware & IoT Devices", icon: Cpu },
+  { key: "hardware", label: "Wi-Fi Routers & Monitors", icon: Cpu },
   { key: "damage", label: "Damage Reports", icon: Hammer },
   { key: "tourists", label: "Tourists & QR CMS", icon: QrCode },
   { key: "reports", label: "Reports & Analytics", icon: BarChart3 },

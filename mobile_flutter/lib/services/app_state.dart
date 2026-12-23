@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+import '../core/constants/api_constants.dart';
 import '../models/models.dart';
 import 'api_client.dart';
 import 'direct_geo_fallback.dart';
@@ -11,6 +12,7 @@ import 'localization_service.dart';
 import 'offline_db.dart';
 import 'offline_map_service.dart';
 import 'offline_seed.dart';
+import 'wifi_router_service.dart';
 
 class AppState extends ChangeNotifier {
   final ApiClient api = ApiClient();
@@ -62,7 +64,9 @@ class AppState extends ChangeNotifier {
   Map<String, dynamic>? visitorDecisions;
   Map<String, dynamic>? adminDecisions;
   Map<String, dynamic>? securityPosture;
-  String? blePinnedZoneId;
+  String wifiRouterGatewayUrl = ApiConstants.defaultWifiRouterUrl;
+  bool wifiRouterOnline = false;
+  String wifiRouterStatus = 'Not tested';
   bool googleOAuthConfigured = false;
   String? googleClientId;
   bool googleWebRedirectConfigured = false;
@@ -134,6 +138,7 @@ class AppState extends ChangeNotifier {
     }
     await _refreshPendingCounts();
     await _seedBuiltInOfflineData();
+    wifiRouterGatewayUrl = await WifiRouterService.loadSavedRouterUrl();
 
     if (api.hasSession) {
       final cachedUserRaw = await OfflineDatabase.getPref('cached_user_json');
@@ -1157,10 +1162,33 @@ class AppState extends ChangeNotifier {
     return 'North Main Gate';
   }
 
-  /// Unified immediate SOS dispatch using real phone/chosen location (works online & completely offline).
+  Future<({bool ok, String message, String? activeUrl})> testWifiRouterConnection({
+    String? customUrl,
+    bool autoScanCommon = true,
+  }) async {
+    if (customUrl != null && customUrl.trim().isNotEmpty) {
+      wifiRouterGatewayUrl = WifiRouterService.normalizeRouterUrl(customUrl);
+      await WifiRouterService.saveRouterUrl(wifiRouterGatewayUrl);
+    }
+    wifiRouterStatus = 'Checking Wi-Fi router LAN ($wifiRouterGatewayUrl)...';
+    notifyListeners();
+    final res = await WifiRouterService.probeRouterGateway(
+      preferredUrl: wifiRouterGatewayUrl,
+      autoScanCommon: autoScanCommon,
+    );
+    wifiRouterOnline = res.online;
+    if (res.activeUrl != null) {
+      wifiRouterGatewayUrl = res.activeUrl!;
+    }
+    wifiRouterStatus = res.message;
+    notifyListeners();
+    return (ok: res.online, message: res.message, activeUrl: res.activeUrl);
+  }
+
+  /// Pure-software 3-tier SOS dispatch:
+  /// 1) Live Cloud API -> 2) Offline Wi-Fi Router LAN Relay (no internet needed) -> 3) SQLite + SMS/112.
   Future<({bool delivered, String alertId, String statusMessage, String smsWire, String safeExit})> triggerQuickSos({
     String? zoneId,
-    int? bleMinor,
     String source = 'flutter_mobile_sos',
     String message = 'Emergency help needed from Heritage Pulse App',
   }) async {
@@ -1206,29 +1234,32 @@ class AppState extends ChangeNotifier {
 
     final kmFromCampus = LocalDecisionEngine.haversineKm(lat, lng, 10.7828, 79.1318) ?? 9999;
     final explicitSiteZone = (zoneId != null && zoneId.trim().isNotEmpty) ? zoneId.trim() : null;
-    final useCampusZone = explicitSiteZone != null && (bleMinor != null || kmFromCampus <= 2.5);
+    final useCampusZone = explicitSiteZone != null && kmFromCampus <= 2.5;
     final finalLocationOrZone = useCampusZone ? explicitSiteZone : locationLabel;
     final safeGuidance = useCampusZone
         ? _nearestExitGateName(explicitSiteZone, lat, lng)
         : 'Nearby Help / 112 ($locationLabel)';
     final wire =
-        'HP1|SOS|$finalLocationOrZone|${bleMinor != null ? 'M$bleMinor|' : ''}$source|${lat.toStringAsFixed(4)},${lng.toStringAsFixed(4)}|${currentUser?.name ?? 'Visitor'}';
+        'HP1|SOS|$finalLocationOrZone|$source|${lat.toStringAsFixed(4)},${lng.toStringAsFixed(4)}|${currentUser?.name ?? 'Visitor'}';
+
+    final sosPayload = {
+      'zoneId': finalLocationOrZone,
+      'locationName': locationLabel,
+      'source': source,
+      'visitorName': currentUser?.name ?? 'Visitor',
+      'message': '$message @ $locationLabel',
+      'coords': {'lat': lat, 'lng': lng},
+    };
 
     if (!demoMode) {
+      // Tier 1: Live Cloud API
       try {
         final res = await api.request(
           'POST',
           '/api/sos',
           auth: api.hasSession,
           timeout: const Duration(seconds: 6),
-          body: {
-            'zoneId': finalLocationOrZone,
-            'locationName': locationLabel,
-            'source': source,
-            'visitorName': currentUser?.name ?? 'Visitor',
-            'message': '$message @ $locationLabel',
-            'coords': {'lat': lat, 'lng': lng},
-          },
+          body: sosPayload,
         );
         backendOnline = true;
         final alert = (res['alert'] as Map?)?.cast<String, dynamic>();
@@ -1253,18 +1284,43 @@ class AppState extends ChangeNotifier {
           safeExit: exitName,
         );
       } catch (_) {}
+
+      // Tier 2: Offline Wi-Fi Router LAN Relay (no internet required!)
+      final lanRes = await WifiRouterService.relayPost(
+        path: '/api/sos',
+        preferredUrl: wifiRouterGatewayUrl,
+        accessToken: api.accessToken,
+        body: {
+          ...sosPayload,
+          'source': 'wifi_router_lan_offline',
+        },
+      );
+      if (lanRes.delivered) {
+        wifiRouterOnline = true;
+        if (lanRes.routerUrl != null) wifiRouterGatewayUrl = lanRes.routerUrl!;
+        wifiRouterStatus = 'Offline Wi-Fi Router Relay active at $wifiRouterGatewayUrl';
+        final alert = (lanRes.response?['alert'] as Map?)?.cast<String, dynamic>();
+        final alertId = alert?['id']?.toString() ?? '';
+        if (alert != null) {
+          sosAlerts.removeWhere((a) => a['id'] == alert['id']);
+          sosAlerts.insert(0, alert);
+        }
+        notifyListeners();
+        return (
+          delivered: true,
+          alertId: alertId,
+          statusMessage: 'Offline SOS delivered via Wi-Fi Router ($wifiRouterGatewayUrl) · $safeGuidance',
+          smsWire: wire,
+          safeExit: safeGuidance,
+        );
+      }
     }
 
-    // Complete offline SOS handling: queue in SQLite + add to local SOS list + provide GPS/112
+    // Tier 3: Standalone offline SQLite queue + SMS/112
     final id = 'OFF-SOS-${DateTime.now().millisecondsSinceEpoch % 100000}';
     await OfflineDatabase.enqueueOfflineSos(id, {
       'rawSms': wire,
-      'zoneId': finalLocationOrZone,
-      'locationName': locationLabel,
-      'source': source,
-      'visitorName': currentUser?.name ?? 'Visitor',
-      'message': '$message @ $locationLabel',
-      'coords': {'lat': lat, 'lng': lng},
+      ...sosPayload,
     });
     sosAlerts.insert(0, {
       'id': id,
@@ -1381,6 +1437,32 @@ class AppState extends ChangeNotifier {
         unawaited(refreshLiveAll());
         return (savedOffline: false, message: tr('report_sent_online'));
       } catch (_) {}
+
+      // Tier 2: Offline Wi-Fi Router LAN Relay (no internet required)
+      final lanRes = await WifiRouterService.relayPost(
+        path: '/api/damage-reports',
+        preferredUrl: wifiRouterGatewayUrl,
+        accessToken: api.accessToken,
+        body: {
+          ...body,
+          'source': 'wifi_router_lan_offline',
+        },
+      );
+      if (lanRes.delivered) {
+        wifiRouterOnline = true;
+        if (lanRes.routerUrl != null) wifiRouterGatewayUrl = lanRes.routerUrl!;
+        wifiRouterStatus = 'Offline Wi-Fi Router Relay active at $wifiRouterGatewayUrl';
+        final ticket = (lanRes.response?['ticket'] as Map?)?.cast<String, dynamic>();
+        if (ticket != null) {
+          damageReports.removeWhere((d) => d['id'] == ticket['id']);
+          damageReports.insert(0, ticket);
+          notifyListeners();
+        }
+        return (
+          savedOffline: false,
+          message: 'Report delivered via local Wi-Fi Router ($wifiRouterGatewayUrl)!',
+        );
+      }
     }
 
     final id = 'OFF-DMG-${DateTime.now().millisecondsSinceEpoch % 100000}';
@@ -1514,10 +1596,22 @@ class AppState extends ChangeNotifier {
   Future<void> syncOfflineSosQueue() async {
     final pending = await OfflineDatabase.pendingSosQueue();
     for (final item in pending) {
+      final payload = item['payload'] as Map<String, dynamic>;
       try {
-        await api.request('POST', '/api/sos', body: item['payload'] as Map<String, dynamic>, auth: api.hasSession);
+        await api.request('POST', '/api/sos', body: payload, auth: api.hasSession);
         await OfflineDatabase.markSosSynced(item['id'] as String);
-      } catch (_) {
+        continue;
+      } catch (_) {}
+      final lanRes = await WifiRouterService.relayPost(
+        path: '/api/sos',
+        preferredUrl: wifiRouterGatewayUrl,
+        accessToken: api.accessToken,
+        body: {...payload, 'source': 'wifi_router_lan_offline'},
+        tryAutoScan: false,
+      );
+      if (lanRes.delivered) {
+        await OfflineDatabase.markSosSynced(item['id'] as String);
+      } else {
         break;
       }
     }
@@ -1527,16 +1621,28 @@ class AppState extends ChangeNotifier {
   Future<void> syncOfflineDamageQueue() async {
     final pending = await OfflineDatabase.pendingDamageQueue();
     for (final item in pending) {
+      final payload = item['payload'] as Map<String, dynamic>;
       try {
         await api.request(
           'POST',
           '/api/damage-reports',
-          body: item['payload'] as Map<String, dynamic>,
+          body: payload,
           auth: api.hasSession,
           timeout: const Duration(seconds: 15),
         );
         await OfflineDatabase.markDamageSynced(item['id'] as String);
-      } catch (_) {
+        continue;
+      } catch (_) {}
+      final lanRes = await WifiRouterService.relayPost(
+        path: '/api/damage-reports',
+        preferredUrl: wifiRouterGatewayUrl,
+        accessToken: api.accessToken,
+        body: payload,
+        tryAutoScan: false,
+      );
+      if (lanRes.delivered) {
+        await OfflineDatabase.markDamageSynced(item['id'] as String);
+      } else {
         break;
       }
     }

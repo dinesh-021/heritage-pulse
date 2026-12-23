@@ -403,14 +403,14 @@ class _DevicesAnalyticsAndSettingsScreenState extends State<DevicesAnalyticsAndS
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const Text('ESP32 & BLE SENSOR FLEET', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.1, color: HeritagePalette.opsAccent)),
+        const Text('WIFI ROUTER & ZONE MONITORS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.1, color: HeritagePalette.opsAccent)),
         const SizedBox(height: 8),
         ...app.hardwareNodes.map((n) => Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Card(
                 child: ListTile(
                   title: Text('${n['nodeId']} (${n['zoneId']})', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                  subtitle: Text('BLE Minor #${n['bleMinor']} · Pkts: ${n['packetCount'] ?? 0} · ${n['calibrationStatus'] ?? 'calibrated'}',
+                  subtitle: Text('Zone Channel #${n['bleMinor']} · Updates: ${n['packetCount'] ?? 0} · ${n['calibrationStatus'] ?? 'active'}',
                       style: const TextStyle(fontSize: 11.5, fontFamily: 'monospace')),
                   trailing: Text(
                     (n['status'] ?? 'offline').toString().toUpperCase(),

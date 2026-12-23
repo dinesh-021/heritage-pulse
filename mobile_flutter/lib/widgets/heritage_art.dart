@@ -216,7 +216,6 @@ class _MonumentScenePainter extends CustomPainter {
 class MonumentTopologyMap extends StatelessWidget {
   final List<ZoneModel> zones;
   final String? selectedZoneId;
-  final String? blePinnedZoneId;
   final ValueChanged<String> onSelectZone;
   final bool darkMode;
 
@@ -224,7 +223,6 @@ class MonumentTopologyMap extends StatelessWidget {
     super.key,
     required this.zones,
     required this.selectedZoneId,
-    this.blePinnedZoneId,
     required this.onSelectZone,
     this.darkMode = false,
   });
@@ -269,7 +267,6 @@ class MonumentTopologyMap extends StatelessWidget {
               painter: _TopologyPainter(
                 zones: zones,
                 selectedZoneId: selectedZoneId,
-                blePinnedZoneId: blePinnedZoneId,
                 darkMode: darkMode,
               ),
             ),
@@ -283,13 +280,11 @@ class MonumentTopologyMap extends StatelessWidget {
 class _TopologyPainter extends CustomPainter {
   final List<ZoneModel> zones;
   final String? selectedZoneId;
-  final String? blePinnedZoneId;
   final bool darkMode;
 
   const _TopologyPainter({
     required this.zones,
     required this.selectedZoneId,
-    required this.blePinnedZoneId,
     required this.darkMode,
   });
 
@@ -349,7 +344,6 @@ class _TopologyPainter extends CustomPainter {
       final c = pt(z.coordX, z.coordY);
       final color = _zoneColor(z);
       final selected = z.id == selectedZoneId;
-      final pinned = z.id == blePinnedZoneId;
 
       if (selected) {
         canvas.drawCircle(
@@ -401,10 +395,6 @@ class _TopologyPainter extends CustomPainter {
         textDirection: TextDirection.ltr,
       )..layout();
       label.paint(canvas, Offset(c.dx - label.width / 2, c.dy - 31));
-
-      if (pinned) {
-        canvas.drawCircle(Offset(c.dx + 14, c.dy - 14), 5, Paint()..color = Colors.lightBlueAccent);
-      }
     }
   }
 

@@ -39,10 +39,8 @@ backend/data/runtime-*.json
 *.db
 *.sqlite
 *.sqlite3
-
-# Hardware / Arduino / PlatformIO
-.pio/
-hardware/**/build/
+.kotlin/
+mobile_flutter/android/.kotlin/
 
 # Keys & Secrets
 *.jks

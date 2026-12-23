@@ -1,5 +1,5 @@
 /**
- * Hardware Node Authentication Helper (HP-HW/1.0)
+ * Zone Monitor / Wi-Fi Router Relay Authentication Helper (hp-api/1.0)
  * Supports optional shared key (X-HP-Node-Key) and HMAC-SHA256 request signing
  * (X-HP-Signature + X-HP-Timestamp) when NODE_SHARED_SECRET is configured.
  */

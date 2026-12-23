@@ -11,8 +11,8 @@ export const HardwareAndIoTPage: React.FC<{
   onToggleNode: (nodeId: string, enabled: boolean) => Promise<void>;
   onCreateTicket: (nodeId: string, zoneId: string, title: string, priority: string) => Promise<void>;
 }> = ({ nodes, zones, tickets, telemetryHistory, onToggleNode, onCreateTicket }) => {
-  const [selectedNodeId, setSelectedNodeId] = useState(nodes[0]?.nodeId || "ESP32-Z01");
-  const [ticketTitle, setTicketTitle] = useState("Inspect DHT22 humidity probe calibration");
+  const [selectedNodeId, setSelectedNodeId] = useState(nodes[0]?.nodeId || "ROUTER-ZONE-01");
+  const [ticketTitle, setTicketTitle] = useState("Verify Wi-Fi router LAN relay & offline sync");
   const [ticketPriority, setTicketPriority] = useState("medium");
 
   const selected = nodes.find((n) => n.nodeId === selectedNodeId) || nodes[0] || null;
@@ -29,8 +29,8 @@ export const HardwareAndIoTPage: React.FC<{
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-bold flex items-center gap-2"><Cpu size={20} className="text-[#174C3C]" /> Hardware & IoT Device Registry</h1>
-        <p className="text-xs text-slate-500">ESP32 crowd/climate/SOS nodes with authenticated identity & maintenance ticket workflow</p>
+        <h1 className="text-xl font-bold flex items-center gap-2"><Cpu size={20} className="text-[#174C3C]" /> Wi-Fi Routers & Zone Monitors</h1>
+        <p className="text-xs text-slate-500">100% software zone monitors & offline local Wi-Fi router LAN SOS relays (zero microcontroller hardware required)</p>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
@@ -38,11 +38,11 @@ export const HardwareAndIoTPage: React.FC<{
           <table className="w-full text-xs">
             <thead className="bg-[#F4F6F5] dark:bg-slate-800 text-left">
               <tr>
-                <th className="p-3">Device ID</th>
+                <th className="p-3">Monitor / Router ID</th>
                 <th className="p-3">Zone</th>
-                <th className="p-3">BLE / Proto</th>
-                <th className="p-3">Packets / Drops</th>
-                <th className="p-3">Firmware</th>
+                <th className="p-3">Channel / Proto</th>
+                <th className="p-3">Updates / Drops</th>
+                <th className="p-3">Engine</th>
                 <th className="p-3">Status</th>
                 <th className="p-3 text-right">Control</th>
               </tr>
@@ -58,7 +58,7 @@ export const HardwareAndIoTPage: React.FC<{
                   >
                     <td className="p-3 font-mono font-bold">{n.nodeId}</td>
                     <td className="p-3">{n.zoneName}</td>
-                    <td className="p-3 font-mono">M#{n.bleMinor} · {n.protocol}</td>
+                    <td className="p-3 font-mono">Ch#{n.bleMinor} · {n.protocol}</td>
                     <td className="p-3 font-mono">{n.packetCount ?? 0} / {n.droppedSeqCount ?? 0}</td>
                     <td className="p-3 font-mono">{n.firmwareVersion}</td>
                     <td className="p-3">
@@ -85,13 +85,13 @@ export const HardwareAndIoTPage: React.FC<{
           </table>
         </div>
 
-        {/* Selected Device Detail + Ticket */}
+        {/* Selected Monitor Detail + Ticket */}
         <div className="bg-white dark:bg-[#17201D] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
-          <div className="text-xs font-mono text-[#C59B52] font-bold">DEVICE INSPECTOR</div>
+          <div className="text-xs font-mono text-[#C59B52] font-bold">ZONE MONITOR INSPECTOR</div>
           {selected ? (
             <>
               <div className="font-bold text-base">{selected.nodeId} — {selected.zoneName}</div>
-              <div className="text-xs text-slate-500">Last heartbeat: {selected.lastSeenAt || "No hardware packet received yet (Standby/Sim)"}</div>
+              <div className="text-xs text-slate-500">Last sync: {selected.lastSeenAt || "Ready for Wi-Fi LAN / Cloud API stream (Software Sim)"}</div>
               {nodeZone && (
                 <div className="p-2.5 rounded-lg bg-[#F4F6F5] dark:bg-slate-800 text-xs font-mono">
                   Latest Zone Values: {nodeZone.occupancy} visitors · {nodeZone.temperatureC}°C · {nodeZone.humidityPct}% · {nodeZone.co2Ppm} ppm
@@ -132,7 +132,7 @@ export const HardwareAndIoTPage: React.FC<{
 
       {tickets.length > 0 && (
         <div className="bg-white dark:bg-[#17201D] border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-          <h2 className="text-sm font-bold mb-2">Open Hardware Maintenance Tickets ({tickets.length})</h2>
+          <h2 className="text-sm font-bold mb-2">Open Zone & Wi-Fi Relay Tickets ({tickets.length})</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
             {tickets.map((t) => (
               <div key={t.id} className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-700">

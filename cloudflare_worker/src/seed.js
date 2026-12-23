@@ -133,7 +133,7 @@ export const SEED_MONUMENTS = [
 export const SEED_ZONES = [
   {
     id: "main-gopuram", monumentId: "brihad-heritage-01", name: "Main Gopuram Gate", nameTa: "பிரதான கோபுர வாயில்",
-    nodeId: "ESP32-NODE-01", capacity: 90, occupancy: 44, fragilityFactor: 1.0, sheltered: true,
+    nodeId: "ROUTER-ZONE-01", capacity: 90, occupancy: 44, fragilityFactor: 1.0, sheltered: true,
     exitGate: { id: "EXIT-NORTH", name: "North Main Gate", widthMeters: 6 },
     temperatureC: 31.2, humidityPct: 52, co2Ppm: 580, noiseDb: 68, vibrationG: 0.04, stressScore: 46,
     warningThreshold: 75, criticalThreshold: 85, recoveryLocked: false, lockUntil: null, bleMinor: 1,
@@ -148,7 +148,7 @@ export const SEED_ZONES = [
   },
   {
     id: "nandi-courtyard", monumentId: "brihad-heritage-01", name: "Nandi Open Courtyard", nameTa: "நந்தி திறந்த வெளி முற்றம்",
-    nodeId: "ESP32-NODE-02", capacity: 140, occupancy: 78, fragilityFactor: 0.85, sheltered: false,
+    nodeId: "ROUTER-ZONE-02", capacity: 140, occupancy: 78, fragilityFactor: 0.85, sheltered: false,
     exitGate: { id: "EXIT-NORTH", name: "North Main Gate", widthMeters: 6 },
     temperatureC: 32.0, humidityPct: 55, co2Ppm: 620, noiseDb: 72, vibrationG: 0.05, stressScore: 52,
     warningThreshold: 75, criticalThreshold: 85, recoveryLocked: false, lockUntil: null, bleMinor: 2,
@@ -163,7 +163,7 @@ export const SEED_ZONES = [
   },
   {
     id: "inner-sanctum", monumentId: "brihad-heritage-01", name: "Inner Sanctum Chamber", nameTa: "கருவறை உள் மண்டபம்",
-    nodeId: "ESP32-NODE-03", capacity: 45, occupancy: 34, fragilityFactor: 1.35, sheltered: true,
+    nodeId: "ROUTER-ZONE-03", capacity: 45, occupancy: 34, fragilityFactor: 1.35, sheltered: true,
     exitGate: { id: "EXIT-SOUTH", name: "South Stepwell Gate", widthMeters: 4.5 },
     temperatureC: 29.5, humidityPct: 74, co2Ppm: 1090, noiseDb: 62, vibrationG: 0.04, stressScore: 78,
     warningThreshold: 75, criticalThreshold: 85, recoveryLocked: false, lockUntil: null, bleMinor: 3,
@@ -178,7 +178,7 @@ export const SEED_ZONES = [
   },
   {
     id: "fresco-hall", monumentId: "brihad-heritage-01", name: "Painted Fresco Hall", nameTa: "சுவரோவிய மண்டபம்",
-    nodeId: "ESP32-NODE-04", capacity: 45, occupancy: 19, fragilityFactor: 1.25, sheltered: true,
+    nodeId: "ROUTER-ZONE-04", capacity: 45, occupancy: 19, fragilityFactor: 1.25, sheltered: true,
     exitGate: { id: "EXIT-EAST", name: "East Garden Exit", widthMeters: 4 },
     temperatureC: 27.8, humidityPct: 68, co2Ppm: 720, noiseDb: 51, vibrationG: 0.02, stressScore: 54,
     warningThreshold: 75, criticalThreshold: 85, recoveryLocked: false, lockUntil: null, bleMinor: 4,
@@ -193,7 +193,7 @@ export const SEED_ZONES = [
   },
   {
     id: "stepwell-pavilion", monumentId: "brihad-heritage-01", name: "Stepwell Pavilion", nameTa: "படிக்கிணறு குளிர்விப்பு மண்டபம்",
-    nodeId: "ESP32-NODE-05", capacity: 75, occupancy: 16, fragilityFactor: 0.9, sheltered: true,
+    nodeId: "ROUTER-ZONE-05", capacity: 75, occupancy: 16, fragilityFactor: 0.9, sheltered: true,
     exitGate: { id: "EXIT-SOUTH", name: "South Stepwell Gate", widthMeters: 4.5 },
     temperatureC: 26.2, humidityPct: 60, co2Ppm: 510, noiseDb: 47, vibrationG: 0.02, stressScore: 28,
     warningThreshold: 75, criticalThreshold: 85, recoveryLocked: false, lockUntil: null, bleMinor: 5,

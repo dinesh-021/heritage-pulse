@@ -261,6 +261,27 @@ export class SqlStore {
         .prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)")
         .run(4, new Date().toISOString());
     }
+    const hasMig5 = this.db.prepare("SELECT version FROM schema_migrations WHERE version = 5").get();
+    if (!hasMig5) {
+      const pureCaps = JSON.stringify([
+        "wifi_router_relay",
+        "qr_checkin",
+        "ai_forecast",
+        "weather_feed",
+        "sos_relay",
+      ]);
+      this.db
+        .prepare(
+          "UPDATE hardware_nodes SET node_id = REPLACE(node_id, 'ESP32-NODE-', 'ROUTER-ZONE-'), protocol = 'hp-api/1.0', firmware_version = 'software-2.0', capabilities_json = ? WHERE node_id LIKE 'ESP32-NODE-%' OR protocol = 'hp-hw/1.0'"
+        )
+        .run(pureCaps);
+      this.db.exec(
+        "UPDATE zones SET node_id = REPLACE(node_id, 'ESP32-NODE-', 'ROUTER-ZONE-') WHERE node_id LIKE 'ESP32-NODE-%';"
+      );
+      this.db
+        .prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)")
+        .run(5, new Date().toISOString());
+    }
     this._seedHeritageQrIfEmpty();
     this._ensureProvisionedAccounts();
   }

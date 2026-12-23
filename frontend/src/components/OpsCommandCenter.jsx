@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Lock, Unlock, RotateCcw, Zap, Usb, Activity, MessageSquare, FileCode2 } from "lucide-react";
+import { Lock, Unlock, RotateCcw, Zap, Wifi, Activity, MessageSquare, FileCode2 } from "lucide-react";
 import MonumentMap from "./MonumentMap.jsx";
 import { apiFetch, apiUrl } from "../utils/apiConfig.js";
-import { connectEsp32Serial, getHardwareCapabilities } from "../utils/hardwareBridge.js";
+import { DEFAULT_WIFI_ROUTER_URL, probeWifiRouterGateway } from "../utils/hardwareBridge.js";
 
 function nodeColor(zone) {
   if (zone.recoveryLocked || zone.stressScore >= 85) return "#BE123C";
@@ -36,14 +36,12 @@ export default function OpsCommandCenter({
   const [dispersal, setDispersal] = useState([]);
   const [closedExits, setClosedExits] = useState([]);
 
-  const [hwCaps] = useState(getHardwareCapabilities);
-  const [serialConnected, setSerialConnected] = useState(false);
-  const [serialLog, setSerialLog] = useState([]);
+  const [routerUrl, setRouterUrl] = useState(DEFAULT_WIFI_ROUTER_URL);
+  const [routerProbeLog, setRouterProbeLog] = useState([]);
   const [smsTestBody, setSmsTestBody] = useState(
-    "HP1|SOS|brihad-heritage-01|inner-sanctum|M3|offline_sms_fallback|10.7831,79.1326|Visitor"
+    "HP1|SOS|brihad-heritage-01|inner-sanctum|Z3|offline_sms_fallback|10.7831,79.1326|Visitor"
   );
   const [smsTestReply, setSmsTestReply] = useState(null);
-  const serialRef = useRef(null);
 
   const selectedZone = zones.find((z) => z.id === selectedId) || zones[0];
 
@@ -132,48 +130,10 @@ export default function OpsCommandCenter({
     onRefresh();
   }
 
-  async function handleToggleUsbSerial() {
-    if (serialConnected && serialRef.current) {
-      await serialRef.current.disconnect();
-      serialRef.current = null;
-      setSerialConnected(false);
-      return;
-    }
-
-    try {
-      const conn = await connectEsp32Serial({
-        onLog(line) {
-          setSerialLog((prev) => [line, ...prev.slice(0, 12)]);
-        },
-        async onTelemetry(pkt, writeCommand) {
-          const res = await apiFetch("/api/telemetry", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(pkt),
-          });
-          if (res.ok) {
-            const data = await res.json();
-            await writeCommand(data.directives?.recoveryLocked ? "LOCK:1" : "LOCK:0");
-            setSerialLog((prev) => [
-              `[RELAY] ${pkt.nodeId} (${pkt.zoneId}) -> stress=${data.zone.stressScore}%`,
-              ...prev.slice(0, 12),
-            ]);
-          }
-        },
-        async onSos(sos) {
-          await apiFetch("/api/sos", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(sos),
-          });
-          onRefresh();
-        },
-      });
-      serialRef.current = conn;
-      setSerialConnected(true);
-    } catch (err) {
-      setSerialLog((prev) => [`[ERR] ${err.message}`, ...prev.slice(0, 12)]);
-    }
+  async function handleProbeWifiRouter() {
+    const res = await probeWifiRouterGateway(routerUrl);
+    if (res.activeUrl) setRouterUrl(res.activeUrl);
+    setRouterProbeLog((prev) => [`[ROUTER] ${res.message}`, ...prev.slice(0, 12)]);
   }
 
   async function handleTestInboundSms(e) {
@@ -530,31 +490,26 @@ export default function OpsCommandCenter({
         </div>
       )}
 
-      {/* TAB 4: HARDWARE FLEET & PROTOCOL CONSOLE */}
+      {/* TAB 4: WIFI ROUTER LAN & ZONE MONITOR CONSOLE */}
       {activeTab === "hardware" && (
         <div className="space-y-4">
           <div className="bg-white border border-stone-200/90 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="font-serif text-lg font-semibold text-stone-900">
-                  ESP32 Node Fleet & BLE Registry (hp-hw/1.0)
+                  Wi-Fi Router LAN & Zone Monitor Registry (hp-api/1.0)
                 </h3>
                 <p className="text-xs text-stone-500">
-                  Tracks live Wi-Fi nodes, sequence drops, BLE Minor IDs, and USB Web Serial relay.
+                  100% pure-software zone monitors, WebSocket frames, and zero-internet Wi-Fi router LAN SOS relay.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
-                  onClick={handleToggleUsbSerial}
-                  disabled={!hwCaps.hasSerial}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border cursor-pointer disabled:opacity-40 ${
-                    serialConnected
-                      ? "bg-emerald-50 border-emerald-300 text-emerald-800"
-                      : "bg-stone-900 border-stone-900 text-white hover:bg-stone-800"
-                  }`}
+                  onClick={handleProbeWifiRouter}
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border bg-stone-900 border-stone-900 text-white hover:bg-stone-800 cursor-pointer"
                 >
-                  <Usb className="w-3.5 h-3.5" />
-                  {serialConnected ? "Disconnect USB" : "USB Web Serial"}
+                  <Wifi className="w-3.5 h-3.5" />
+                  Probe Wi-Fi Router LAN
                 </button>
                 <a
                   href={apiUrl("/api/protocol")}
@@ -581,12 +536,12 @@ export default function OpsCommandCenter({
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-stone-200 text-stone-500">
-                    <th className="py-2 font-medium">Node ID</th>
+                    <th className="py-2 font-medium">Monitor ID</th>
                     <th className="py-2 font-medium">Zone</th>
-                    <th className="py-2 font-medium">Minor</th>
+                    <th className="py-2 font-medium">Ch #</th>
                     <th className="py-2 font-medium">Status</th>
-                    <th className="py-2 font-medium">Seq / Pkts</th>
-                    <th className="py-2 font-medium text-right">RSSI</th>
+                    <th className="py-2 font-medium">Seq / Updates</th>
+                    <th className="py-2 font-medium text-right">LAN Signal</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100">
@@ -615,9 +570,9 @@ export default function OpsCommandCenter({
               </table>
             </div>
 
-            {serialLog.length > 0 && (
+            {routerProbeLog.length > 0 && (
               <div className="rounded-xl bg-stone-900 text-stone-200 p-3 font-mono text-[11px] space-y-1 max-h-36 overflow-y-auto">
-                {serialLog.map((line, i) => (
+                {routerProbeLog.map((line, i) => (
                   <div key={i}>{line}</div>
                 ))}
               </div>

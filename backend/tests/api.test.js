@@ -185,7 +185,7 @@ describe("HeritagePulse SQLite Backend, Auth/RBAC & Unified Protocol Suite", () 
     assert.ok(csvText.startsWith("zone_id,occupancy,stress_score"));
   });
 
-  it("registers ESP32 nodes, tracks hp-hw/1.0 seq drops, and validates sensor bounds", async () => {
+  it("registers Wi-Fi router / software zone channels, tracks seq drops, and validates telemetry bounds", async () => {
     const admin = await loginAs(baseUrl, "admin@heritagepulse.demo");
 
     const regRes = await fetch(`${baseUrl}/api/nodes/register`, {
@@ -193,9 +193,9 @@ describe("HeritagePulse SQLite Backend, Auth/RBAC & Unified Protocol Suite", () 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         protocol: "hp-hw/1.0",
-        nodeId: "ESP32-NODE-03",
+        nodeId: "ROUTER-ZONE-03",
         zoneId: "inner-sanctum",
-        firmwareVersion: "1.2.0",
+        firmwareVersion: "software-2.0",
         bleMinor: 3,
       }),
     });
@@ -206,7 +206,7 @@ describe("HeritagePulse SQLite Backend, Auth/RBAC & Unified Protocol Suite", () 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         protocol: "hp-hw/1.0",
-        nodeId: "ESP32-NODE-03",
+        nodeId: "ROUTER-ZONE-03",
         zoneId: "inner-sanctum",
         seq: 1,
         sensors: { occupancy: 20, humidityPct: 60, temperatureC: 28.4 },
@@ -218,7 +218,7 @@ describe("HeritagePulse SQLite Backend, Auth/RBAC & Unified Protocol Suite", () 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         protocol: "hp-hw/1.0",
-        nodeId: "ESP32-NODE-03",
+        nodeId: "ROUTER-ZONE-03",
         zoneId: "inner-sanctum",
         seq: 4,
         sensors: { deltaIn: 3, deltaOut: 1, humidityPct: 62 },
@@ -234,10 +234,10 @@ describe("HeritagePulse SQLite Backend, Auth/RBAC & Unified Protocol Suite", () 
     });
     assert.equal(fleetRes.status, 200);
     const fleet = await fleetRes.json();
-    assert.equal(fleet.nodes.find((n) => n.nodeId === "ESP32-NODE-03").status, "online");
+    assert.equal(fleet.nodes.find((n) => n.nodeId === "ROUTER-ZONE-03").status, "online");
   });
 
-  it("enforces optional NODE_SHARED_SECRET HMAC authentication on hardware telemetry", async () => {
+  it("enforces optional NODE_SHARED_SECRET HMAC authentication on Wi-Fi router / software channel telemetry", async () => {
     const secured = createApp({ persist: false, nodeSharedSecret: "top-secret-site-key" });
     await new Promise((resolve) => secured.server.listen(0, resolve));
     const secUrl = `http://127.0.0.1:${secured.server.address().port}`;
@@ -245,16 +245,16 @@ describe("HeritagePulse SQLite Backend, Auth/RBAC & Unified Protocol Suite", () 
       const unauth = await fetch(`${secUrl}/api/telemetry`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nodeId: "ESP32-NODE-03", zoneId: "inner-sanctum", occupancy: 20 }),
+        body: JSON.stringify({ nodeId: "ROUTER-ZONE-03", zoneId: "inner-sanctum", occupancy: 20 }),
       });
       assert.equal(unauth.status, 401);
 
       const ts = String(Date.now());
-      const sig = signHardwarePacket("ESP32-NODE-03", "inner-sanctum", ts, "top-secret-site-key");
+      const sig = signHardwarePacket("ROUTER-ZONE-03", "inner-sanctum", ts, "top-secret-site-key");
       const authed = await fetch(`${secUrl}/api/telemetry`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-HP-Timestamp": ts, "X-HP-Signature": sig },
-        body: JSON.stringify({ nodeId: "ESP32-NODE-03", zoneId: "inner-sanctum", occupancy: 21 }),
+        body: JSON.stringify({ nodeId: "ROUTER-ZONE-03", zoneId: "inner-sanctum", occupancy: 21 }),
       });
       assert.equal(authed.status, 200);
     } finally {

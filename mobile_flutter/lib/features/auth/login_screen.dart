@@ -272,8 +272,8 @@ class _LoginScreenState extends State<LoginScreen> {
                     onPressed: () => ctrl.text = ApiConstants.defaultPublicUrl,
                   ),
                   ActionChip(
-                    label: const Text('LAN IP'),
-                    onPressed: () => ctrl.text = ApiConstants.defaultLanTemplateUrl,
+                    label: const Text('Wi-Fi Router IP'),
+                    onPressed: () => ctrl.text = ApiConstants.defaultWifiRouterUrl,
                   ),
                   ActionChip(
                     label: const Text('Emulator (10.0.2.2)'),

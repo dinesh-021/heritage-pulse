@@ -12,8 +12,8 @@ export function createSeedNodes(zones = []) {
     zoneId: z.id,
     zoneName: z.name,
     bleMinor: z.bleMinor,
-    protocol: "hp-hw/1.0",
-    firmwareVersion: "1.2.0",
+    protocol: "hp-api/1.0",
+    firmwareVersion: "software-2.0",
     status: "offline",
     lastSeenAt: null,
     packetCount: 0,
@@ -21,15 +21,13 @@ export function createSeedNodes(zones = []) {
     droppedSeqCount: 0,
     ipAddress: null,
     capabilities: [
-      "vl53l1x",
-      "dht22",
-      "mic_adc",
-      "piezo_adc",
-      "sos_btn",
-      "ble_ibeacon",
-      "ble_gatt",
+      "wifi_router_relay",
+      "qr_checkin",
+      "ai_forecast",
+      "weather_feed",
+      "sos_relay",
     ],
-    health: {},
+    health: { mode: "pure_software" },
   }));
 }
 
@@ -47,7 +45,7 @@ export function createSeedState() {
       {
         id: "main-gopuram",
         name: "Main Gopuram Gate",
-        nodeId: "ESP32-NODE-01",
+        nodeId: "ROUTER-ZONE-01",
         capacity: 90,
         occupancy: 44,
         fragilityFactor: 1.0,
@@ -76,7 +74,7 @@ export function createSeedState() {
       {
         id: "nandi-courtyard",
         name: "Nandi Open Courtyard",
-        nodeId: "ESP32-NODE-02",
+        nodeId: "ROUTER-ZONE-02",
         capacity: 140,
         occupancy: 76,
         fragilityFactor: 0.9,
@@ -105,7 +103,7 @@ export function createSeedState() {
       {
         id: "inner-sanctum",
         name: "Inner Sanctum Chamber",
-        nodeId: "ESP32-NODE-03",
+        nodeId: "ROUTER-ZONE-03",
         capacity: 40,
         occupancy: 28,
         fragilityFactor: 1.6,
@@ -134,7 +132,7 @@ export function createSeedState() {
       {
         id: "fresco-hall",
         name: "Painted Fresco Hall",
-        nodeId: "ESP32-NODE-04",
+        nodeId: "ROUTER-ZONE-04",
         capacity: 45,
         occupancy: 19,
         fragilityFactor: 1.7,
@@ -163,7 +161,7 @@ export function createSeedState() {
       {
         id: "stepwell-pavilion",
         name: "Stepwell Pavilion",
-        nodeId: "ESP32-NODE-05",
+        nodeId: "ROUTER-ZONE-05",
         capacity: 75,
         occupancy: 16,
         fragilityFactor: 1.1,

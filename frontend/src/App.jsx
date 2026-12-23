@@ -52,7 +52,7 @@ const OPS_NAV = [
   { id: "twin", label: "Twin", icon: Activity },
   { id: "simulator", label: "Surge Sim", icon: GitBranch },
   { id: "dispatch", label: "Dispatch", icon: ClipboardList },
-  { id: "hardware", label: "Hardware", icon: Cpu },
+  { id: "hardware", label: "Wi-Fi LAN", icon: Cpu },
 ];
 
 export default function App() {

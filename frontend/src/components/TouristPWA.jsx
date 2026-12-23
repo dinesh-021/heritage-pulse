@@ -13,7 +13,7 @@ import {
   BadgeCheck,
   Sparkles,
   SearchCheck,
-  Bluetooth,
+  Wifi,
   Radio,
   MessageSquareWarning,
   QrCode,
@@ -36,16 +36,14 @@ import {
   filesToNormalizedCanvases,
 } from "../utils/temporalMedian.js";
 import {
+  DEFAULT_WIFI_ROUTER_URL,
   captureMonumentPhoto,
-  connectHeritageBleBeacon,
   getCurrentCoords,
-  getHardwareCapabilities,
-  scanNativeBleReadings,
+  probeWifiRouterGateway,
+  relayViaWifiRouter,
 } from "../utils/hardwareBridge.js";
 import {
-  BLE_CONSTANTS,
   formatSmsSosPayload,
-  localizeFromBleReadings,
   parsePlaqueUri,
 } from "../../../shared/protocol.js";
 
@@ -89,15 +87,12 @@ export default function TouristPWA({
   const [packStatus, setPackStatus] = useState("");
   const [outboxItems, setOutboxItems] = useState([]);
 
-  // Hardware BLE, Camera & GPS State
-  const [hwCaps] = useState(getHardwareCapabilities);
-  const [bleStatus, setBleStatus] = useState("Ready to scan");
-  const [bleTelemetry, setBleTelemetry] = useState(null);
-  const [blePinnedZone, setBlePinnedZone] = useState(null);
+  // Pure-Software Wi-Fi Router Relay, Camera & GPS State
+  const [routerUrl, setRouterUrl] = useState(DEFAULT_WIFI_ROUTER_URL);
+  const [routerStatus, setRouterStatus] = useState("Wi-Fi LAN standby");
   const [gpsCoords, setGpsCoords] = useState(null);
   const [plaqueInput, setPlaqueInput] = useState("");
   const [plaqueStatus, setPlaqueStatus] = useState("");
-  const bleSessionRef = useRef(null);
 
   const [sunHour, setSunHour] = useState(10);
   const [monsoonSim, setMonsoonSim] = useState(false);
@@ -164,9 +159,7 @@ export default function TouristPWA({
       })
       .catch(() => {});
 
-    return () => {
-      bleSessionRef.current?.disconnect?.();
-    };
+    return () => {};
   }, [refreshOutbox]);
 
   useEffect(() => {
@@ -213,81 +206,11 @@ export default function TouristPWA({
     }
   }
 
-  async function handleConnectBleBeacon() {
-    try {
-      setBleStatus("Scanning ESP32 BLE GATT beacon...");
-      const session = await connectHeritageBleBeacon({
-        onZoneMeta(meta) {
-          const targetZone =
-            meta.zone || activeZones.find((z) => z.bleMinor === Number(meta.minor))?.id;
-          if (targetZone) {
-            setSelectedZoneId(targetZone);
-            setBlePinnedZone({ zoneId: targetZone, minor: meta.minor, rssi: -60 });
-            sendWsFrame?.({
-              type: "ble_sighting",
-              payload: { readings: [{ minor: Number(meta.minor), rssi: -60 }] },
-            });
-          }
-          setBleStatus(`Connected: ${meta.name || meta.zone || "ESP32 Beacon"} (M#${meta.minor})`);
-        },
-        onLiveTelemetry(tel) {
-          setBleTelemetry(tel);
-        },
-        onDisconnect() {
-          setBleStatus("BLE beacon disconnected");
-          bleSessionRef.current = null;
-        },
-      });
-      bleSessionRef.current = session;
-    } catch (err) {
-      setBleStatus(err.message || "BLE scan cancelled");
-    }
-  }
-
-  async function handleBleRssiSweep() {
-    let readings = [{ minor: activeZone?.bleMinor || 3, rssi: -61 }];
-    if (hwCaps.isNative) {
-      try {
-        setBleStatus("Sweeping nearby BLE beacons (2.5s)...");
-        const nativeHits = await scanNativeBleReadings(2500);
-        if (nativeHits.length > 0) readings = nativeHits;
-      } catch (err) {
-        setBleStatus(`BLE sweep fallback: ${err.message}`);
-      }
-    }
-
-    if (!deadZoneOffline) {
-      try {
-        const res = await apiFetch("/api/ble/localize", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            siteUuid: BLE_CONSTANTS.siteUuid,
-            major: BLE_CONSTANTS.siteMajor,
-            readings,
-          }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setSelectedZoneId(data.zoneId);
-          setBlePinnedZone(data);
-          setBleStatus(
-            `Pinned: ${data.zoneName} (~${data.estimatedDistanceMeters}m, Minor #${data.bleMinor})`
-          );
-          return;
-        }
-      } catch {
-        // Fallback offline
-      }
-    }
-    const localHit = localizeFromBleReadings(activeZones, readings);
-    if (localHit.matched) {
-      setSelectedZoneId(localHit.zoneId);
-      setBlePinnedZone(localHit);
-      setBleStatus(
-        `Offline BLE Pin: ${localHit.zoneName} (~${localHit.estimatedDistanceMeters}m, M#${localHit.bleMinor})`
-      );
-    }
+  async function handleTestWifiRouter() {
+    setRouterStatus("Probing local Wi-Fi router LAN...");
+    const res = await probeWifiRouterGateway(routerUrl);
+    if (res.activeUrl) setRouterUrl(res.activeUrl);
+    setRouterStatus(res.message);
   }
 
   async function handleCaptureGps() {
@@ -295,7 +218,7 @@ export default function TouristPWA({
     if (coords) {
       setGpsCoords(coords);
     } else {
-      setPlaqueStatus("GPS unavailable inside stone vault — using BLE/zone pin.");
+      setPlaqueStatus("GPS unavailable inside stone hall — using selected zone pin.");
     }
   }
 
@@ -470,54 +393,45 @@ export default function TouristPWA({
           : "Safety assistance requested via Visitor App",
     };
 
-    if (deadZoneOffline) {
-      await enqueueOutboxItem({ endpoint: "/api/sos", method: "POST", body: { rawSms: smsPayload, visitorName } });
-      await refreshOutbox();
-      setSosResponse({
-        offlineSmsUri: smsUri,
-        rawSms: smsPayload,
-        evacuationRoute: {
-          assignedExitName: activeZone?.exitGate?.name || "South Stepwell Gate (Cached BLE Exit)",
-          routeHint: "Follow cached BLE corridor markers toward South Stepwell Gate",
-        },
-      });
+    if (!deadZoneOffline) {
+      try {
+        const res = await apiFetch("/api/sos", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(sosBody),
+        });
+        const data = await res.json();
+        setSosResponse({ ...data, offlineSmsUri: smsUri, rawSms: smsPayload });
+        onRefresh();
+        return;
+      } catch {
+        // Fall through to Offline Wi-Fi Router LAN Relay
+      }
+    }
+
+    const lanRes = await relayViaWifiRouter({
+      path: "/api/sos",
+      body: { ...sosBody, source: "wifi_router_lan_offline" },
+      preferredUrl: routerUrl,
+    });
+    if (lanRes.delivered) {
+      if (lanRes.routerUrl) setRouterUrl(lanRes.routerUrl);
+      setRouterStatus(`SOS relayed via Wi-Fi Router LAN (${lanRes.routerUrl})`);
+      setSosResponse({ ...(lanRes.data || {}), offlineSmsUri: smsUri, rawSms: smsPayload });
+      onRefresh();
       return;
     }
 
-    try {
-      const res = await apiFetch("/api/sos", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(sosBody),
-      });
-      const data = await res.json();
-      setSosResponse({ ...data, offlineSmsUri: smsUri, rawSms: smsPayload });
-      onRefresh();
-    } catch {
-      await enqueueOutboxItem({ endpoint: "/api/sos", method: "POST", body: { rawSms: smsPayload, visitorName } });
-      await refreshOutbox();
-      setSosResponse({
-        offlineSmsUri: smsUri,
-        rawSms: smsPayload,
-        evacuationRoute: {
-          assignedExitName: activeZone?.exitGate?.name || "South Stepwell Gate (Cached BLE Exit)",
-          routeHint: "Network unreachable — queued and ready for native SMS launch",
-        },
-      });
-    }
-  }
-
-  async function handleSendBlePillarSos() {
-    if (!bleSessionRef.current) return;
-    const wire = formatSmsSosPayload({
-      siteId: state?.site?.id || "brihad-heritage-01",
-      zoneId: selectedZoneId,
-      bleMinor: activeZone?.bleMinor,
-      source: "ble_gatt",
-      visitorName,
+    await enqueueOutboxItem({ endpoint: "/api/sos", method: "POST", body: { rawSms: smsPayload, visitorName } });
+    await refreshOutbox();
+    setSosResponse({
+      offlineSmsUri: smsUri,
+      rawSms: smsPayload,
+      evacuationRoute: {
+        assignedExitName: activeZone?.exitGate?.name || "South Stepwell Gate (Cached Offline Exit)",
+        routeHint: "Internet & Wi-Fi Router unreachable — queued in IndexedDB & ready for SMS/112",
+      },
     });
-    await bleSessionRef.current.sendBleSos(wire);
-    setBleStatus(`Sent BLE GATT SOS -> ${wire}`);
   }
 
   const sunX = 24 + ((sunHour - 6) / 12) * 252;
@@ -526,12 +440,12 @@ export default function TouristPWA({
 
   return (
     <div className="space-y-4">
-      {/* Compact Mobile Hardware, Offline & BLE Quick Bar */}
+      {/* Compact Offline Wi-Fi Router LAN & Offline Pack Quick Bar */}
       <div className="bg-white border border-stone-200/90 rounded-2xl p-3.5 space-y-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-stone-900">Hardware & Offline Pack</span>
+              <span className="text-xs font-semibold text-stone-900">Wi-Fi Router SOS & Offline Pack</span>
               {outboxItems.length > 0 && (
                 <button
                   onClick={flushOutbox}
@@ -543,26 +457,18 @@ export default function TouristPWA({
               )}
             </div>
             <p className="text-[11px] text-stone-500 truncate">
-              {packStatus || (offlinePack ? `Pack v${offlinePack.site.offlinePackVersion}` : "Not cached")} · BLE:{" "}
-              <span className="font-mono text-stone-700">{bleStatus}</span>
+              {packStatus || (offlinePack ? `Pack v${offlinePack.site.offlinePackVersion}` : "Not cached")} · LAN:{" "}
+              <span className="font-mono text-stone-700">{routerStatus}</span>
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
             <button
-              onClick={handleConnectBleBeacon}
-              disabled={!hwCaps.hasBluetooth}
-              className="px-2.5 py-1.5 rounded-xl bg-amber-800 hover:bg-amber-900 text-white text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+              onClick={handleTestWifiRouter}
+              className="px-2.5 py-1.5 rounded-xl bg-amber-800 hover:bg-amber-900 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
             >
-              <Bluetooth className="w-3.5 h-3.5" />
-              BLE Connect
-            </button>
-            <button
-              onClick={handleBleRssiSweep}
-              className="px-2.5 py-1.5 rounded-xl border border-stone-200 bg-stone-50 hover:bg-stone-100 text-stone-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Radio className="w-3.5 h-3.5 text-amber-700" />
-              Auto-Pin
+              <Wifi className="w-3.5 h-3.5" />
+              Test Wi-Fi Router
             </button>
             <button
               onClick={handleDownloadOfflinePack}
@@ -580,16 +486,10 @@ export default function TouristPWA({
               }`}
             >
               <WifiOff className="w-3.5 h-3.5" />
-              {deadZoneOffline ? "Dead-Zone ON" : "Dead-Zone"}
+              {deadZoneOffline ? "Offline Test ON" : "Offline Test"}
             </button>
           </div>
         </div>
-
-        {bleTelemetry && (
-          <div className="font-mono text-[11px] bg-emerald-50 text-emerald-900 border border-emerald-200 px-2.5 py-1.5 rounded-xl">
-            BLE GATT Live: occ={bleTelemetry.occ} · stress={bleTelemetry.stress}% · temp={bleTelemetry.temp}°C · hum={bleTelemetry.hum}%
-          </div>
-        )}
 
         {/* Horizontal Scrollable Zone Chips */}
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
@@ -639,7 +539,6 @@ export default function TouristPWA({
             <MonumentMap
               zones={activeZones}
               selectedZoneId={selectedZoneId}
-              blePinnedZoneId={blePinnedZone?.zoneId}
               onSelectZone={setSelectedZoneId}
               offline={deadZoneOffline}
             />
@@ -648,7 +547,7 @@ export default function TouristPWA({
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <p className="text-[11px] font-mono uppercase tracking-wider text-amber-800">
-                    BLE Minor #{activeZone.bleMinor} · {activeZone.nodeId || "ESP32"}
+                    Zone Ch #{activeZone.bleMinor} · {activeZone.nodeId || "ROUTER-ZONE"}
                   </p>
                   <h2 className="font-serif text-2xl font-semibold text-stone-900 mt-0.5">
                     {activeZone.name}
@@ -963,10 +862,10 @@ export default function TouristPWA({
 
             <div className="flex flex-col gap-2">
               <button
-                onClick={() => handleTriggerSos("ble_tether")}
+                onClick={() => handleTriggerSos("mobile_sos")}
                 className="w-full py-3.5 px-4 rounded-2xl bg-rose-700 hover:bg-rose-800 text-white text-sm font-bold shadow-sm transition cursor-pointer"
               >
-                {deadZoneOffline ? "Generate Offline HP1 SMS SOS" : "Trigger Emergency SOS Alert"}
+                {deadZoneOffline ? "Send Offline Wi-Fi Router / SMS SOS" : "Trigger Emergency SOS Alert"}
               </button>
               <div className="flex gap-2">
                 <button
@@ -976,15 +875,6 @@ export default function TouristPWA({
                   <MapPin className="w-3.5 h-3.5 text-amber-700" />
                   {gpsCoords ? `${gpsCoords.lat}, ${gpsCoords.lng}` : "Refresh GPS Pin"}
                 </button>
-                {bleSessionRef.current && (
-                  <button
-                    onClick={handleSendBlePillarSos}
-                    className="flex-1 py-2 px-3 rounded-xl border border-rose-300 bg-rose-50 text-rose-900 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Bluetooth className="w-3.5 h-3.5" />
-                    BLE Pillar SOS
-                  </button>
-                )}
               </div>
             </div>
 
@@ -1014,14 +904,14 @@ export default function TouristPWA({
 
           <div className="bg-white border border-stone-200/90 rounded-2xl p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-4">
             <h3 className="font-serif text-xl font-semibold text-stone-900">
-              Family & Group BLE Tether
+              Family & Group Distance Check
             </h3>
             <p className="text-xs text-stone-500">
               Alerts automatically if a linked child or senior drifts outside the {tetherRadius}m safe boundary.
             </p>
             <div className="space-y-2 pt-2">
               <div className="flex justify-between text-xs">
-                <span className="text-stone-600">Measured BLE Proximity</span>
+                <span className="text-stone-600">Estimated Wi-Fi / GPS Distance</span>
                 <span className={`font-mono font-semibold ${memberDist > tetherRadius ? "text-rose-700" : "text-emerald-700"}`}>
                   {memberDist} m / {tetherRadius} m limit
                 </span>

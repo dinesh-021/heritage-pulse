@@ -38,7 +38,7 @@ class _OperationsDashboardScreenState extends State<OperationsDashboardScreen> {
     if (app.demoMode) {
       setState(() {
         _histStress = app.zones.map((z) => z.stressScore.toDouble()).toList();
-        _histLabels = app.zones.map((z) => 'M${z.bleMinor}').toList();
+        _histLabels = app.zones.map((z) => 'Z${z.bleMinor}').toList();
       });
       return;
     }
@@ -412,7 +412,7 @@ class _OperationsDashboardScreenState extends State<OperationsDashboardScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Confidence: ${app.adminDecisions?['confidencePct'] ?? 85}% · Actionable recommendations from live sensors & queues',
+                    'Confidence: ${app.adminDecisions?['confidencePct'] ?? 85}% · Actionable recommendations from live telemetry & queues',
                     style: const TextStyle(fontSize: 11, color: HeritagePalette.opsMuted),
                   ),
                   const SizedBox(height: 10),
