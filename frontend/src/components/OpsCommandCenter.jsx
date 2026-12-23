@@ -1,11 +1,8 @@
-import React, { useEffect, useState } from "react";
-import { Lock, Unlock, RotateCcw, Zap } from "lucide-react";
-
-const OPS_TABS = [
-  { id: "twin", label: "Live Site Twin" },
-  { id: "simulator", label: "Surge Simulator & Evacuation" },
-  { id: "dispatch", label: "SOS & Maintenance Log" },
-];
+import React, { useEffect, useRef, useState } from "react";
+import { Lock, Unlock, RotateCcw, Zap, Usb, Activity, MessageSquare, FileCode2 } from "lucide-react";
+import MonumentMap from "./MonumentMap.jsx";
+import { apiFetch, apiUrl } from "../utils/apiConfig.js";
+import { connectEsp32Serial, getHardwareCapabilities } from "../utils/hardwareBridge.js";
 
 function nodeColor(zone) {
   if (zone.recoveryLocked || zone.stressScore >= 85) return "#BE123C";
@@ -13,9 +10,22 @@ function nodeColor(zone) {
   return "#15803D";
 }
 
-export default function OpsCommandCenter({ state, onRefresh }) {
+function statusPillClass(status) {
+  if (status === "online") return "bg-emerald-50 text-emerald-700 border-emerald-200";
+  if (status === "stale") return "bg-amber-50 text-amber-800 border-amber-200";
+  return "bg-stone-100 text-stone-500 border-stone-200";
+}
+
+export default function OpsCommandCenter({
+  state,
+  activeTab = "twin",
+  onRefresh,
+  wsConnected = false,
+  wsFrames = [],
+  sendWsFrame,
+}) {
   const zones = state?.zones || [];
-  const [opsTab, setOpsTab] = useState("twin");
+  const nodes = state?.nodes || [];
   const [selectedId, setSelectedId] = useState(zones[2]?.id || "inner-sanctum");
 
   const [rainRush, setRainRush] = useState(true);
@@ -26,21 +36,40 @@ export default function OpsCommandCenter({ state, onRefresh }) {
   const [dispersal, setDispersal] = useState([]);
   const [closedExits, setClosedExits] = useState([]);
 
+  const [hwCaps] = useState(getHardwareCapabilities);
+  const [serialConnected, setSerialConnected] = useState(false);
+  const [serialLog, setSerialLog] = useState([]);
+  const [smsTestBody, setSmsTestBody] = useState(
+    "HP1|SOS|brihad-heritage-01|inner-sanctum|M3|offline_sms_fallback|10.7831,79.1326|Visitor"
+  );
+  const [smsTestReply, setSmsTestReply] = useState(null);
+  const serialRef = useRef(null);
+
   const selectedZone = zones.find((z) => z.id === selectedId) || zones[0];
 
   async function runSimulation() {
-    const res = await fetch("/api/simulate/flow", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ rainRush, closeEastGate, festivalProcession, crowdMultiplier }),
-    });
-    setSimResult(await res.json());
+    try {
+      const res = await apiFetch("/api/simulate/flow", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rainRush, closeEastGate, festivalProcession, crowdMultiplier }),
+      });
+      if (res.ok) setSimResult(await res.json());
+    } catch {
+      // ignore when backend unreachable
+    }
   }
 
   async function loadDispersal(closedList = closedExits) {
-    const res = await fetch(`/api/evacuation/dispersal?closed=${closedList.join(",")}`);
-    const data = await res.json();
-    setDispersal(data.routes || []);
+    try {
+      const res = await apiFetch(`/api/evacuation/dispersal?closed=${closedList.join(",")}`);
+      if (res.ok) {
+        const data = await res.json();
+        setDispersal(data.routes || []);
+      }
+    } catch {
+      // ignore
+    }
   }
 
   useEffect(() => {
@@ -48,8 +77,14 @@ export default function OpsCommandCenter({ state, onRefresh }) {
     loadDispersal();
   }, [rainRush, closeEastGate, festivalProcession, crowdMultiplier, state]);
 
+  useEffect(() => {
+    return () => {
+      serialRef.current?.disconnect?.();
+    };
+  }, []);
+
   async function toggleRecoveryLock(zone) {
-    await fetch(`/api/zones/${zone.id}/recovery-lock`, {
+    await apiFetch(`/api/zones/${zone.id}/recovery-lock`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ locked: !zone.recoveryLocked }),
@@ -58,10 +93,11 @@ export default function OpsCommandCenter({ state, onRefresh }) {
   }
 
   async function simulateSensorSpike(zoneId) {
-    await fetch("/api/telemetry", {
+    await apiFetch("/api/telemetry", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        protocol: "hp-hw/1.0",
         zoneId,
         occupancy: 46,
         humidityPct: 86,
@@ -74,7 +110,7 @@ export default function OpsCommandCenter({ state, onRefresh }) {
   }
 
   async function resolveSos(id) {
-    await fetch(`/api/sos/${id}`, {
+    await apiFetch(`/api/sos/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: "resolved" }),
@@ -83,7 +119,7 @@ export default function OpsCommandCenter({ state, onRefresh }) {
   }
 
   async function resolveDamage(id) {
-    await fetch(`/api/damage-reports/${id}`, {
+    await apiFetch(`/api/damage-reports/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: "resolved" }),
@@ -92,7 +128,62 @@ export default function OpsCommandCenter({ state, onRefresh }) {
   }
 
   async function handleResetDemo() {
-    await fetch("/api/reset", { method: "POST" });
+    await apiFetch("/api/reset", { method: "POST" });
+    onRefresh();
+  }
+
+  async function handleToggleUsbSerial() {
+    if (serialConnected && serialRef.current) {
+      await serialRef.current.disconnect();
+      serialRef.current = null;
+      setSerialConnected(false);
+      return;
+    }
+
+    try {
+      const conn = await connectEsp32Serial({
+        onLog(line) {
+          setSerialLog((prev) => [line, ...prev.slice(0, 12)]);
+        },
+        async onTelemetry(pkt, writeCommand) {
+          const res = await apiFetch("/api/telemetry", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(pkt),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            await writeCommand(data.directives?.recoveryLocked ? "LOCK:1" : "LOCK:0");
+            setSerialLog((prev) => [
+              `[RELAY] ${pkt.nodeId} (${pkt.zoneId}) -> stress=${data.zone.stressScore}%`,
+              ...prev.slice(0, 12),
+            ]);
+          }
+        },
+        async onSos(sos) {
+          await apiFetch("/api/sos", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(sos),
+          });
+          onRefresh();
+        },
+      });
+      serialRef.current = conn;
+      setSerialConnected(true);
+    } catch (err) {
+      setSerialLog((prev) => [`[ERR] ${err.message}`, ...prev.slice(0, 12)]);
+    }
+  }
+
+  async function handleTestInboundSms(e) {
+    e.preventDefault();
+    const res = await apiFetch("/api/sms/inbound", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rawSms: smsTestBody, from: "+919800000001" }),
+    });
+    setSmsTestReply(await res.json());
     onRefresh();
   }
 
@@ -112,132 +203,57 @@ export default function OpsCommandCenter({ state, onRefresh }) {
     (state?.damageReports || []).filter((d) => d.status !== "resolved").length;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Executive KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-stone-200/90 rounded-xl p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-          <p className="text-xs text-stone-500">Active Complex Occupancy</p>
-          <p className="text-2xl font-semibold font-mono tabular-nums text-stone-900 mt-1">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white border border-stone-200/90 rounded-2xl p-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+          <p className="text-[11px] text-stone-500">Complex Occupancy</p>
+          <p className="text-xl sm:text-2xl font-semibold font-mono tabular-nums text-stone-900 mt-0.5">
             {totalVisitors}
           </p>
         </div>
-        <div className="bg-white border border-stone-200/90 rounded-xl p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-          <p className="text-xs text-stone-500">Peak Zone Fatigue</p>
-          <p className={`text-2xl font-semibold font-mono tabular-nums mt-1 ${peakStress >= 85 ? "text-rose-700" : "text-stone-900"}`}>
+        <div className="bg-white border border-stone-200/90 rounded-2xl p-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+          <p className="text-[11px] text-stone-500">Peak Zone Fatigue</p>
+          <p className={`text-xl sm:text-2xl font-semibold font-mono tabular-nums mt-0.5 ${peakStress >= 85 ? "text-rose-700" : "text-stone-900"}`}>
             {peakStress}%
           </p>
         </div>
-        <div className="bg-white border border-stone-200/90 rounded-xl p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-          <p className="text-xs text-stone-500">Recovery Locks Active</p>
-          <p className="text-2xl font-semibold font-mono tabular-nums text-stone-900 mt-1">
+        <div className="bg-white border border-stone-200/90 rounded-2xl p-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+          <p className="text-[11px] text-stone-500">Recovery Locks</p>
+          <p className="text-xl sm:text-2xl font-semibold font-mono tabular-nums text-stone-900 mt-0.5">
             {lockedCount}
           </p>
         </div>
-        <div className="bg-white border border-stone-200/90 rounded-xl p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] flex items-center justify-between">
+        <div className="bg-white border border-stone-200/90 rounded-2xl p-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] flex items-center justify-between">
           <div>
-            <p className="text-xs text-stone-500">Open Alerts & Tickets</p>
-            <p className="text-2xl font-semibold font-mono tabular-nums text-stone-900 mt-1">
+            <p className="text-[11px] text-stone-500">Open Alerts</p>
+            <p className="text-xl sm:text-2xl font-semibold font-mono tabular-nums text-stone-900 mt-0.5">
               {openIncidents}
             </p>
           </div>
           <button
             onClick={handleResetDemo}
             title="Reset sample telemetry"
-            className="p-2 rounded-lg border border-stone-200 text-stone-600 hover:bg-stone-50 cursor-pointer"
+            className="p-2 rounded-xl border border-stone-200 text-stone-600 hover:bg-stone-50 cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* Console Sub-Tabs */}
-      <div className="border-b border-stone-200 flex overflow-x-auto gap-6">
-        {OPS_TABS.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setOpsTab(t.id)}
-            className={`pb-3 text-sm font-medium border-b-2 whitespace-nowrap transition cursor-pointer ${
-              opsTab === t.id
-                ? "border-stone-900 text-stone-900"
-                : "border-transparent text-stone-500 hover:text-stone-800"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
       {/* TAB 1: LIVE SITE TWIN */}
-      {opsTab === "twin" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-7 bg-white border border-stone-200/90 rounded-xl p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-serif text-lg font-semibold text-stone-900">
-                  Micro-Zone Conservation Topology
-                </h3>
-                <p className="text-xs text-stone-500">Select any zone node to inspect live ESP32 sensor telemetry.</p>
-              </div>
-              <div className="flex items-center gap-3 text-[11px] text-stone-500">
-                <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-700" /> Safe</span>
-                <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-700" /> Elevated</span>
-                <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-rose-700" /> Locked</span>
-              </div>
-            </div>
-
-            <svg viewBox="0 0 100 100" className="w-full h-72 rounded-lg border border-stone-200 bg-[#FAF8F3]">
-              <defs>
-                <pattern id="opsPlanGrid" width="10" height="10" patternUnits="userSpaceOnUse">
-                  <path d="M 10 0 L 0 0 0 10" fill="none" stroke="#EAE6DD" strokeWidth="0.4" />
-                </pattern>
-              </defs>
-              <rect width="100" height="100" fill="url(#opsPlanGrid)" />
-              {/* Perimeter Wall */}
-              <rect x="8" y="14" width="84" height="78" fill="none" stroke="#D6D3CD" strokeWidth="0.9" strokeDasharray="2 1" />
-
-              {/* Corridors */}
-              <line x1="18" y1="50" x2="46" y2="50" stroke="#A8A29E" strokeWidth="1.2" />
-              <line x1="46" y1="50" x2="76" y2="34" stroke="#A8A29E" strokeWidth="1.2" />
-              <line x1="46" y1="50" x2="74" y2="74" stroke="#A8A29E" strokeWidth="1.2" />
-              <line x1="46" y1="50" x2="46" y2="82" stroke="#A8A29E" strokeWidth="1.2" />
-              <line x1="46" y1="82" x2="74" y2="74" stroke="#A8A29E" strokeWidth="1.2" />
-
-              {zones.map((z) => {
-                const color = nodeColor(z);
-                const isSelected = z.id === selectedZone?.id;
-                return (
-                  <g
-                    key={z.id}
-                    onClick={() => setSelectedId(z.id)}
-                    className="cursor-pointer"
-                  >
-                    {isSelected && (
-                      <circle cx={z.coords.x} cy={z.coords.y} r="11.5" fill="none" stroke="#1C1917" strokeWidth="0.9" strokeDasharray="1.5 1" />
-                    )}
-                    <circle cx={z.coords.x} cy={z.coords.y} r="8.2" fill="#FFFFFF" stroke={color} strokeWidth="2" />
-                    <text
-                      x={z.coords.x}
-                      y={z.coords.y + 1.3}
-                      textAnchor="middle"
-                      fontSize="3.8"
-                      fill={color}
-                      fontWeight="600"
-                      fontFamily="monospace"
-                    >
-                      {z.stressScore}%
-                    </text>
-                    <text x={z.coords.x} y={z.coords.y - 10.5} textAnchor="middle" fontSize="3.2" fill="#44403C" fontWeight="500">
-                      {z.name.split(" ").slice(0, 2).join(" ")}
-                    </text>
-                  </g>
-                );
-              })}
-            </svg>
+      {activeTab === "twin" && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="lg:col-span-7">
+            <MonumentMap
+              zones={zones}
+              selectedZoneId={selectedZone?.id}
+              onSelectZone={setSelectedId}
+            />
           </div>
 
-          {/* Zone Inspector Panel */}
           {selectedZone && (
-            <div className="lg:col-span-5 bg-white border border-stone-200/90 rounded-xl p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] flex flex-col justify-between space-y-5">
+            <div className="lg:col-span-5 bg-white border border-stone-200/90 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] flex flex-col justify-between space-y-4">
               <div className="space-y-4">
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -273,7 +289,7 @@ export default function OpsCommandCenter({ state, onRefresh }) {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2.5 pt-1">
+                <div className="grid grid-cols-3 gap-2">
                   {[
                     ["Temp", `${selectedZone.temperatureC}°C`],
                     ["Humidity", `${selectedZone.humidityPct}%`],
@@ -282,8 +298,8 @@ export default function OpsCommandCenter({ state, onRefresh }) {
                     ["Vibration", `${selectedZone.vibrationG} g`],
                     ["Shelter", selectedZone.sheltered ? "Indoor" : "Open Air"],
                   ].map(([label, val]) => (
-                    <div key={label} className="rounded-lg bg-stone-50 border border-stone-200/80 p-2.5">
-                      <div className="text-[11px] text-stone-500">{label}</div>
+                    <div key={label} className="rounded-xl bg-stone-50 border border-stone-200/80 p-2.5">
+                      <div className="text-[10px] text-stone-500">{label}</div>
                       <div className="text-xs font-mono font-semibold text-stone-900 mt-0.5 tabular-nums">
                         {val}
                       </div>
@@ -292,24 +308,24 @@ export default function OpsCommandCenter({ state, onRefresh }) {
                 </div>
               </div>
 
-              <div className="pt-4 border-t border-stone-100 flex gap-2.5">
+              <div className="pt-3 border-t border-stone-100 flex gap-2">
                 <button
                   onClick={() => toggleRecoveryLock(selectedZone)}
-                  className={`flex-1 py-2 rounded-lg text-xs font-medium border inline-flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                  className={`flex-1 py-2.5 rounded-xl text-xs font-semibold border inline-flex items-center justify-center gap-1.5 cursor-pointer transition ${
                     selectedZone.recoveryLocked
                       ? "bg-rose-50 border-rose-300 text-rose-800"
                       : "bg-stone-900 border-stone-900 text-white hover:bg-stone-800"
                   }`}
                 >
                   {selectedZone.recoveryLocked ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
-                  {selectedZone.recoveryLocked ? "Release Recovery Lock" : "Engage Recovery Lock"}
+                  {selectedZone.recoveryLocked ? "Release Lock" : "Engage Lock"}
                 </button>
                 <button
                   onClick={() => simulateSensorSpike(selectedZone.id)}
-                  className="px-3 py-2 rounded-lg border border-stone-200 bg-stone-50 hover:bg-stone-100 text-xs font-medium text-stone-700 inline-flex items-center gap-1 cursor-pointer"
+                  className="px-3 py-2.5 rounded-xl border border-stone-200 bg-stone-50 hover:bg-stone-100 text-xs font-semibold text-stone-700 inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Zap className="w-3.5 h-3.5 text-amber-700" />
-                  Spike Test
+                  Spike
                 </button>
               </div>
             </div>
@@ -318,22 +334,22 @@ export default function OpsCommandCenter({ state, onRefresh }) {
       )}
 
       {/* TAB 2: WHAT-IF SURGE SIMULATOR & DISPERSAL EVACUATION */}
-      {opsTab === "simulator" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-5 bg-white border border-stone-200/90 rounded-xl p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-4">
+      {activeTab === "simulator" && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="lg:col-span-5 bg-white border border-stone-200/90 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-4">
             <h3 className="font-serif text-lg font-semibold text-stone-900">
               Festival What-If Scenario Controls
             </h3>
             <div className="space-y-2 text-xs">
-              <label className="flex items-center gap-2.5 p-2.5 rounded-lg border border-stone-200 bg-stone-50/50 cursor-pointer">
+              <label className="flex items-center gap-2.5 p-2.5 rounded-xl border border-stone-200 bg-stone-50/50 cursor-pointer">
                 <input type="checkbox" checked={rainRush} onChange={(e) => setRainRush(e.target.checked)} className="accent-stone-900" />
                 <span>Sudden Heavy Rain (Outdoor-to-Shelter Rush)</span>
               </label>
-              <label className="flex items-center gap-2.5 p-2.5 rounded-lg border border-stone-200 bg-stone-50/50 cursor-pointer">
+              <label className="flex items-center gap-2.5 p-2.5 rounded-xl border border-stone-200 bg-stone-50/50 cursor-pointer">
                 <input type="checkbox" checked={closeEastGate} onChange={(e) => setCloseEastGate(e.target.checked)} className="accent-stone-900" />
                 <span>Close East Garden Exit</span>
               </label>
-              <label className="flex items-center gap-2.5 p-2.5 rounded-lg border border-stone-200 bg-stone-50/50 cursor-pointer">
+              <label className="flex items-center gap-2.5 p-2.5 rounded-xl border border-stone-200 bg-stone-50/50 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={festivalProcession}
@@ -396,26 +412,26 @@ export default function OpsCommandCenter({ state, onRefresh }) {
             )}
           </div>
 
-          <div className="lg:col-span-7 bg-white border border-stone-200/90 rounded-xl p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-4">
+          <div className="lg:col-span-7 bg-white border border-stone-200/90 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="font-serif text-lg font-semibold text-stone-900">
                   Dispersal-Balanced Multi-Exit Matrix
                 </h3>
-                <p className="text-xs text-stone-500">Balances evacuees across open gate widths to prevent exit crushes.</p>
+                <p className="text-xs text-stone-500">Balances evacuees across open gate widths.</p>
               </div>
               <div className="flex gap-1.5">
                 {["EXIT-EAST", "EXIT-SOUTH"].map((ex) => (
                   <button
                     key={ex}
                     onClick={() => toggleClosedExit(ex)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium border cursor-pointer ${
+                    className={`px-2.5 py-1.5 rounded-xl text-xs font-medium border cursor-pointer ${
                       closedExits.includes(ex)
                         ? "bg-rose-50 border-rose-300 text-rose-800"
                         : "bg-stone-50 border-stone-200 text-stone-700"
                     }`}
                   >
-                    {closedExits.includes(ex) ? `Reopen ${ex}` : `Simulate Close ${ex}`}
+                    {closedExits.includes(ex) ? `Reopen ${ex}` : `Close ${ex}`}
                   </button>
                 ))}
               </div>
@@ -427,16 +443,16 @@ export default function OpsCommandCenter({ state, onRefresh }) {
                   <tr className="border-b border-stone-200 text-stone-500">
                     <th className="py-2 font-medium">Origin Zone</th>
                     <th className="py-2 font-medium">Assigned Dispersal Gate</th>
-                    <th className="py-2 font-medium text-right">Est. Clear Time</th>
+                    <th className="py-2 font-medium text-right">Clear</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100">
                   {dispersal.map((r) => (
                     <tr key={r.fromZoneId}>
-                      <td className="py-3 font-medium text-stone-900">{r.fromZoneName}</td>
-                      <td className="py-3 text-stone-600">{r.routeHint}</td>
-                      <td className="py-3 text-right font-mono tabular-nums text-emerald-800 font-semibold">
-                        ~{r.estimatedClearMinutes} min
+                      <td className="py-2.5 font-medium text-stone-900">{r.fromZoneName}</td>
+                      <td className="py-2.5 text-stone-600">{r.routeHint}</td>
+                      <td className="py-2.5 text-right font-mono tabular-nums text-emerald-800 font-semibold">
+                        ~{r.estimatedClearMinutes}m
                       </td>
                     </tr>
                   ))}
@@ -448,9 +464,9 @@ export default function OpsCommandCenter({ state, onRefresh }) {
       )}
 
       {/* TAB 3: DISPATCH & MAINTENANCE LOG */}
-      {opsTab === "dispatch" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-white border border-stone-200/90 rounded-xl p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-3">
+      {activeTab === "dispatch" && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-white border border-stone-200/90 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-3">
             <h3 className="font-serif text-lg font-semibold text-stone-900">Safety & Dead-Zone SOS Queue</h3>
             <div className="divide-y divide-stone-100">
               {(state?.sosAlerts || []).slice(0, 6).map((a) => (
@@ -466,7 +482,7 @@ export default function OpsCommandCenter({ state, onRefresh }) {
                   {a.status !== "resolved" ? (
                     <button
                       onClick={() => resolveSos(a.id)}
-                      className="px-2.5 py-1 rounded-md border border-stone-200 hover:bg-stone-50 text-stone-700 shrink-0 cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-xl border border-stone-200 hover:bg-stone-50 text-stone-700 shrink-0 cursor-pointer"
                     >
                       Resolve
                     </button>
@@ -478,25 +494,29 @@ export default function OpsCommandCenter({ state, onRefresh }) {
             </div>
           </div>
 
-          <div className="bg-white border border-stone-200/90 rounded-xl p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-3">
+          <div className="bg-white border border-stone-200/90 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-3">
             <h3 className="font-serif text-lg font-semibold text-stone-900">Conservation Maintenance Queue</h3>
             <div className="divide-y divide-stone-100">
               {(state?.damageReports || []).slice(0, 6).map((r) => (
                 <div key={r.id} className="py-3 flex items-start justify-between gap-3 text-xs">
-                  <div className="space-y-0.5">
+                  <div className="space-y-1">
                     <div className="font-semibold text-stone-900">
                       <span className="font-mono">{r.id}</span> · {r.zoneId} ·{" "}
                       <span className="text-amber-800">{r.category}</span>
                     </div>
                     <p className="text-stone-600">{r.description}</p>
                     <p className="text-stone-500">
-                      Severity: {r.severity} · Merged reports: {r.reportCount}
+                      Severity: {r.severity} · Reports: {r.reportCount}
+                      {r.coords ? ` · GPS ${r.coords.lat}, ${r.coords.lng}` : ""}
                     </p>
+                    {r.photoDataUrl && (
+                      <img src={r.photoDataUrl} alt="Reported damage" className="h-16 w-24 object-cover rounded-lg border border-stone-200" />
+                    )}
                   </div>
                   {r.status !== "resolved" ? (
                     <button
                       onClick={() => resolveDamage(r.id)}
-                      className="px-2.5 py-1 rounded-md border border-stone-200 hover:bg-stone-50 text-stone-700 shrink-0 cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-xl border border-stone-200 hover:bg-stone-50 text-stone-700 shrink-0 cursor-pointer"
                     >
                       Mark Fixed
                     </button>
@@ -505,6 +525,168 @@ export default function OpsCommandCenter({ state, onRefresh }) {
                   )}
                 </div>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: HARDWARE FLEET & PROTOCOL CONSOLE */}
+      {activeTab === "hardware" && (
+        <div className="space-y-4">
+          <div className="bg-white border border-stone-200/90 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="font-serif text-lg font-semibold text-stone-900">
+                  ESP32 Node Fleet & BLE Registry (hp-hw/1.0)
+                </h3>
+                <p className="text-xs text-stone-500">
+                  Tracks live Wi-Fi nodes, sequence drops, BLE Minor IDs, and USB Web Serial relay.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={handleToggleUsbSerial}
+                  disabled={!hwCaps.hasSerial}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border cursor-pointer disabled:opacity-40 ${
+                    serialConnected
+                      ? "bg-emerald-50 border-emerald-300 text-emerald-800"
+                      : "bg-stone-900 border-stone-900 text-white hover:bg-stone-800"
+                  }`}
+                >
+                  <Usb className="w-3.5 h-3.5" />
+                  {serialConnected ? "Disconnect USB" : "USB Web Serial"}
+                </button>
+                <a
+                  href={apiUrl("/api/protocol")}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-3 py-1.5 rounded-xl border border-stone-200 bg-stone-50 hover:bg-stone-100 text-xs font-semibold text-stone-700 inline-flex items-center gap-1.5"
+                >
+                  <FileCode2 className="w-3.5 h-3.5" />
+                  Protocol
+                </a>
+                <a
+                  href={apiUrl("/api/openapi.json")}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-3 py-1.5 rounded-xl border border-stone-200 bg-stone-50 hover:bg-stone-100 text-xs font-semibold text-stone-700 inline-flex items-center gap-1.5"
+                >
+                  <FileCode2 className="w-3.5 h-3.5" />
+                  OpenAPI
+                </a>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-stone-200 text-stone-500">
+                    <th className="py-2 font-medium">Node ID</th>
+                    <th className="py-2 font-medium">Zone</th>
+                    <th className="py-2 font-medium">Minor</th>
+                    <th className="py-2 font-medium">Status</th>
+                    <th className="py-2 font-medium">Seq / Pkts</th>
+                    <th className="py-2 font-medium text-right">RSSI</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {nodes.map((n) => (
+                    <tr key={n.nodeId}>
+                      <td className="py-2.5 font-mono font-semibold text-stone-900">{n.nodeId}</td>
+                      <td className="py-2.5 text-stone-700">{n.zoneId}</td>
+                      <td className="py-2.5 font-mono text-stone-600">#{n.bleMinor}</td>
+                      <td className="py-2.5">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusPillClass(n.status)}`}>
+                          {n.status}
+                        </span>
+                      </td>
+                      <td className="py-2.5 font-mono text-stone-600 tabular-nums">
+                        {n.lastSeq ?? "-"} / {n.packetCount || 0}
+                        {n.droppedSeqCount > 0 && (
+                          <span className="text-rose-700 ml-1">(-{n.droppedSeqCount})</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 text-right font-mono text-stone-600">
+                        {n.health?.wifiRssiDbm ? `${n.health.wifiRssiDbm} dBm` : "-"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {serialLog.length > 0 && (
+              <div className="rounded-xl bg-stone-900 text-stone-200 p-3 font-mono text-[11px] space-y-1 max-h-36 overflow-y-auto">
+                {serialLog.map((line, i) => (
+                  <div key={i}>{line}</div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <form
+              onSubmit={handleTestInboundSms}
+              className="bg-white border border-stone-200/90 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-3"
+            >
+              <h3 className="font-serif text-lg font-semibold text-stone-900 flex items-center gap-2">
+                <MessageSquare className="w-4 h-4 text-amber-800" />
+                Inbound SMS Gateway (HP1 / sos:)
+              </h3>
+              <input
+                value={smsTestBody}
+                onChange={(e) => setSmsTestBody(e.target.value)}
+                className="w-full rounded-xl border border-stone-200 bg-stone-50/70 p-2.5 text-xs font-mono text-stone-800"
+              />
+              <button
+                type="submit"
+                className="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold cursor-pointer"
+              >
+                Ingest SMS SOS
+              </button>
+              {smsTestReply && (
+                <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 text-xs space-y-1 font-mono">
+                  <div className="text-emerald-800 font-semibold">{smsTestReply.smsAck || smsTestReply.error?.message}</div>
+                  {smsTestReply.alert && (
+                    <div className="text-stone-600">
+                      Alert {smsTestReply.alert.id} -> {smsTestReply.alert.assignedExit}
+                    </div>
+                  )}
+                </div>
+              )}
+            </form>
+
+            <div className="bg-white border border-stone-200/90 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="font-serif text-lg font-semibold text-stone-900 flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-emerald-700" />
+                  WebSocket Stream (hp-ws/1.0)
+                </h3>
+                <button
+                  onClick={() => sendWsFrame?.({ type: "ping", clientTime: Date.now() })}
+                  disabled={!wsConnected}
+                  className="px-2.5 py-1.5 rounded-xl border border-stone-200 bg-stone-50 hover:bg-stone-100 text-xs font-semibold text-stone-700 disabled:opacity-40 cursor-pointer"
+                >
+                  WS Ping
+                </button>
+              </div>
+              <div className="divide-y divide-stone-100 max-h-52 overflow-y-auto text-[11px] font-mono">
+                {wsFrames.length === 0 ? (
+                  <p className="text-stone-500 py-4 font-sans text-xs">Waiting for WebSocket frames...</p>
+                ) : (
+                  wsFrames.map((f) => (
+                    <div key={f.id} className="py-1.5 flex items-center justify-between gap-2">
+                      <span className="text-stone-800">
+                        <span className={f.direction === "out" ? "text-amber-700" : "text-emerald-700"}>
+                          {f.direction === "out" ? "↑" : "↓"}
+                        </span>{" "}
+                        {f.type} <span className="text-stone-400">seq:{f.seq}</span>
+                      </span>
+                      <span className="text-stone-400">{new Date(f.timestamp).toLocaleTimeString()}</span>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
           </div>
         </div>

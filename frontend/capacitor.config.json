@@ -1,0 +1,20 @@
+{
+  "appId": "com.heritagepulse.app",
+  "appName": "HeritagePulse",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1000,
+      "backgroundColor": "#1C1917",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#1C1917"
+    }
+  }
+}

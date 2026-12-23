@@ -1,0 +1,35 @@
+@import "maplibre-gl/dist/maplibre-gl.css";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --hp-primary: #174c3c;
+  --hp-gold: #c59b52;
+  --hp-bg: #f4f6f5;
+  --hp-surface: #ffffff;
+  --hp-ink: #202824;
+}
+
+.dark {
+  --hp-bg: #0f1513;
+  --hp-surface: #17201d;
+  --hp-ink: #edf2ef;
+}
+
+body {
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+}
+
+@media print {
+  aside,
+  header,
+  .no-print {
+    display: none !important;
+  }
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+  }
+}
