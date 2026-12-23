@@ -80,11 +80,12 @@ export const SiteMapLibre: React.FC<Props> = ({
           type: "raster",
           tiles: [
             dark
-              ? "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png"
-              : "https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png",
+              ? "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"
+              : "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
           ],
           tileSize: 256,
-          attribution: "© OpenStreetMap © CARTO",
+          maxzoom: 19,
+          attribution: "© OpenStreetMap contributors",
         },
       },
       layers: [{ id: "basemap", type: "raster", source: "basemap" }],
